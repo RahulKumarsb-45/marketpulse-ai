@@ -1,0 +1,634 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum WorkspaceType {
+  INDIVIDUAL
+  AGENCY
+}
+
+enum WorkspaceRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum ProductType {
+  PRODUCT
+  SERVICE
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  tokenVersion Int      @default(1)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  ownedWorkspaces Workspace[]        @relation("WorkspaceOwner")
+  memberships     WorkspaceMember[]
+  auditLogs       AuditLog[]         @relation("AuditActor")
+  campaignEvents      CampaignActivity[]    @relation("CampaignActor")
+  campaignImports     CampaignImport[]      @relation("CampaignImporter")
+  experimentDecisions   ExperimentDecision[]     @relation("ExperimentDecider")
+  experimentEvents      ExperimentActivity[]     @relation("ExperimentActor")
+  experimentAmends      ExperimentAmendment[]    @relation("ExperimentAmender")
+  aiConversations       AIConversation[]
+  aiUsageRecords        AIUsageRecord[]
+  aiRecommendationRevs  AIRecommendationReview[] @relation("AIReviewer")
+  aiReports             AIReport[]               @relation("AIReportAuthor")
+
+  @@index([email])
+}
+
+model Workspace {
+  id          String        @id @default(uuid())
+  name        String
+  type        WorkspaceType @default(INDIVIDUAL)
+  description String?
+  ownerId     String
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  owner       User                  @relation("WorkspaceOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  members     WorkspaceMember[]
+  businesses  Business[]
+  auditLogs   AuditLog[]
+  simulations       MarketingSimulation[]
+  campaigns         Campaign[]
+  experiments       Experiment[]
+  aiConversations   AIConversation[]
+  aiUsageRecords    AIUsageRecord[]
+  aiRecommendations AIRecommendation[]
+  aiReports         AIReport[]
+
+  @@index([ownerId])
+}
+
+model WorkspaceMember {
+  id          String        @id @default(uuid())
+  workspaceId String
+  userId      String
+  role        WorkspaceRole @default(MEMBER)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+  @@index([userId])
+  @@index([workspaceId])
+}
+
+model Business {
+  id          String   @id @default(uuid())
+  workspaceId String
+  name        String
+  industry    String
+  description String?
+  country     String
+  currency    String   @db.VarChar(3)
+  timezone    String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace   Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  products          Product[]
+  campaigns         Campaign[]
+  experiments       Experiment[]
+  aiConversations   AIConversation[]
+  aiRecommendations AIRecommendation[]
+  aiReports         AIReport[]
+
+  @@index([workspaceId])
+}
+
+model Product {
+  id           String      @id @default(uuid())
+  businessId   String
+  name         String
+  type         ProductType @default(PRODUCT)
+  description  String?
+  sellingPrice Decimal     @db.Decimal(14, 2)
+  currency     String      @db.VarChar(3)
+  basicCost    Decimal     @db.Decimal(14, 2)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  business    Business     @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  campaigns   Campaign[]
+  experiments Experiment[]
+
+  @@index([businessId])
+}
+
+model AuditLog {
+  id          String   @id @default(uuid())
+  actorId     String?
+  workspaceId String?
+  action      String
+  targetType  String
+  targetId    String
+  metadata    Json?
+  createdAt   DateTime @default(now())
+
+  actor     User?      @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+  workspace Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, createdAt])
+  @@index([actorId])
+  @@index([targetType, targetId])
+}
+
+model MarketingSimulation {
+  id               String   @id @default(uuid())
+  shareToken       String   @unique @default(uuid())
+  workspaceId      String?
+  businessName     String?
+  businessCategory String
+  businessLocation String?
+  productName      String
+  sellingPrice     Decimal  @db.Decimal(14, 2)
+  productCost      Decimal  @db.Decimal(14, 2)
+  currency         String   @default("INR") @db.VarChar(3)
+  totalBudget      Decimal  @db.Decimal(14, 2)
+  campaignDuration String
+  targetAudience   String?
+  resultsJson      Json
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  workspace   Workspace?                    @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  allocations SimulationChannelAllocation[]
+  scenarios   SimulationScenario[]
+
+  @@index([workspaceId])
+  @@index([shareToken])
+}
+
+model SimulationChannelAllocation {
+  id                    String   @id @default(uuid())
+  simulationId          String
+  channelCode           String
+  channelName           String
+  calculationModel      String
+  allocatedBudget       Decimal  @db.Decimal(14, 2)
+  estimatedCpc          Decimal? @db.Decimal(14, 2)
+  estimatedVisits       Decimal? @db.Decimal(14, 2)
+  leadConversionRatePct Decimal  @db.Decimal(6, 2)
+  leadToCustomerRatePct Decimal  @db.Decimal(6, 2)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  simulation MarketingSimulation @relation(fields: [simulationId], references: [id], onDelete: Cascade)
+
+  @@index([simulationId])
+}
+
+model SimulationScenario {
+  id                   String  @id @default(uuid())
+  simulationId         String
+  key                  String
+  label                String
+  cpcMultiplier        Decimal @db.Decimal(6, 2)
+  trafficMultiplier    Decimal @db.Decimal(6, 2)
+  conversionMultiplier Decimal @db.Decimal(6, 2)
+  summaryJson          Json
+
+  simulation MarketingSimulation @relation(fields: [simulationId], references: [id], onDelete: Cascade)
+
+  @@index([simulationId])
+}
+
+model DemoBusinessProfile {
+  id               String   @id @default(uuid())
+  slug             String   @unique
+  name             String
+  category         String
+  shortDescription String
+  exampleProduct   String
+  sellingPrice     Decimal  @db.Decimal(14, 2)
+  variableCost     Decimal  @db.Decimal(14, 2)
+  currency         String   @db.VarChar(3)
+  marketingBudget  Decimal  @db.Decimal(14, 2)
+  disclaimer       String
+  dashboardJson    Json
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([slug])
+}
+
+enum CampaignStatus {
+  DRAFT
+  SCHEDULED
+  ACTIVE
+  PAUSED
+  COMPLETED
+  CANCELLED
+  ARCHIVED
+}
+
+model Campaign {
+  id             String         @id @default(uuid())
+  workspaceId    String
+  businessId     String
+  productId      String?
+  name           String
+  description    String?
+  objective      String
+  channel        String
+  campaignType   String
+  startDate      DateTime       @db.Date
+  endDate        DateTime       @db.Date
+  totalBudget    Decimal        @db.Decimal(14, 2)
+  dailyBudget    Decimal?       @db.Decimal(14, 2)
+  currency       String         @db.VarChar(3)
+  targetAudience String?
+  targetLocation String?
+  status         CampaignStatus @default(DRAFT)
+  notes          String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  workspace   Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  business    Business              @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  product     Product?              @relation(fields: [productId], references: [id], onDelete: SetNull)
+  performance CampaignPerformance[]
+  activities        CampaignActivity[]
+  imports           CampaignImport[]
+  experiments       Experiment[]
+  aiRecommendations AIRecommendation[]
+
+  @@index([workspaceId, status])
+  @@index([businessId])
+  @@index([productId])
+}
+
+model CampaignPerformance {
+  id             String   @id @default(uuid())
+  campaignId     String
+  reportDate     DateTime @db.Date
+  source         String   @default("MANUAL")
+  impressions    Int      @default(0)
+  reach          Int      @default(0)
+  clicks         Int      @default(0)
+  websiteVisits  Int      @default(0)
+  leads          Int      @default(0)
+  qualifiedLeads Int      @default(0)
+  customers      Int      @default(0)
+  conversions    Int      @default(0)
+  revenue        Decimal  @default(0) @db.Decimal(14, 2)
+  actualSpend    Decimal  @default(0) @db.Decimal(14, 2)
+  notes          String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, reportDate, source])
+  @@index([campaignId, reportDate])
+}
+
+model CampaignActivity {
+  id          String   @id @default(uuid())
+  campaignId  String
+  workspaceId String
+  actorId     String?
+  eventType   String
+  summary     String
+  metadata    Json?
+  createdAt   DateTime @default(now())
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  actor    User?    @relation("CampaignActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([campaignId, createdAt])
+  @@index([workspaceId])
+}
+
+model CampaignImport {
+  id           String   @id @default(uuid())
+  campaignId   String
+  actorId      String?
+  fileName     String
+  totalRows    Int
+  importedRows Int
+  skippedRows  Int
+  createdAt    DateTime @default(now())
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  actor    User?    @relation("CampaignImporter", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([campaignId, createdAt])
+}
+
+enum ExperimentStatus {
+  DRAFT
+  SCHEDULED
+  RUNNING
+  PAUSED
+  COMPLETED
+  CANCELLED
+  ARCHIVED
+}
+
+enum ExperimentDecisionType {
+  ADOPT_TREATMENT
+  KEEP_CONTROL
+  CONTINUE_TESTING
+  INCONCLUSIVE
+  REJECT_BOTH
+}
+
+model Experiment {
+  id                      String           @id @default(uuid())
+  workspaceId             String
+  businessId              String
+  productId               String
+  campaignId              String?
+  name                    String
+  description             String?
+  objective               String
+  hypothesis              String
+  primaryMetric           String
+  secondaryMetrics        Json?
+  startDate               DateTime         @db.Date
+  endDate                 DateTime         @db.Date
+  targetAudience          String?
+  channel                 String
+  experimentType          String
+  minimumSampleSize       Int?
+  minimumDetectableEffect Decimal?         @db.Decimal(6, 2)
+  confidenceLevel         Int              @default(95)
+  status                  ExperimentStatus @default(DRAFT)
+  notes                   String?
+  createdAt               DateTime         @default(now())
+  updatedAt               DateTime         @updatedAt
+
+  workspace    Workspace               @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  business     Business                @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  product      Product                 @relation(fields: [productId], references: [id], onDelete: Restrict)
+  campaign     Campaign?               @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  variants     ExperimentVariant[]
+  observations ExperimentObservation[]
+  decisions    ExperimentDecision[]
+  activities   ExperimentActivity[]
+  amendments   ExperimentAmendment[]
+
+  @@index([workspaceId, status])
+  @@index([businessId])
+  @@index([productId])
+  @@index([campaignId])
+}
+
+model ExperimentVariant {
+  id                  String    @id @default(uuid())
+  experimentId        String
+  name                String
+  isControl           Boolean   @default(false)
+  description         String?
+  hypothesis          String?
+  channel             String
+  creativeDescription String?
+  landingPageUrl      String?
+  budgetAllocation    Decimal   @default(0) @db.Decimal(14, 2)
+  targetAudience      String?
+  startDate           DateTime? @db.Date
+  endDate             DateTime? @db.Date
+  status              String    @default("ACTIVE")
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  experiment   Experiment              @relation(fields: [experimentId], references: [id], onDelete: Cascade)
+  observations ExperimentObservation[]
+
+  @@index([experimentId])
+}
+
+model ExperimentObservation {
+  id             String   @id @default(uuid())
+  experimentId   String
+  variantId      String
+  reportDate     DateTime @db.Date
+  source         String   @default("MANUAL")
+  impressions    Int      @default(0)
+  reach          Int      @default(0)
+  clicks         Int      @default(0)
+  visitors       Int      @default(0)
+  leads          Int      @default(0)
+  qualifiedLeads Int      @default(0)
+  customers      Int      @default(0)
+  conversions    Int      @default(0)
+  revenue        Decimal  @default(0) @db.Decimal(14, 2)
+  spend          Decimal  @default(0) @db.Decimal(14, 2)
+  notes          String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  experiment Experiment        @relation(fields: [experimentId], references: [id], onDelete: Cascade)
+  variant    ExperimentVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+
+  @@unique([variantId, reportDate, source])
+  @@index([experimentId, reportDate])
+}
+
+model ExperimentDecision {
+  id                     String                 @id @default(uuid())
+  experimentId           String
+  decision               ExperimentDecisionType
+  actorId                String?
+  explanation            String
+  supportingEvidence     String?
+  businessConsiderations String?
+  statisticalSnapshot    Json?
+  decidedAt              DateTime               @default(now())
+
+  experiment Experiment @relation(fields: [experimentId], references: [id], onDelete: Cascade)
+  actor      User?      @relation("ExperimentDecider", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([experimentId, decidedAt])
+}
+
+model ExperimentActivity {
+  id           String   @id @default(uuid())
+  experimentId String
+  workspaceId  String
+  actorId      String?
+  eventType    String
+  summary      String
+  metadata     Json?
+  createdAt    DateTime @default(now())
+
+  experiment Experiment @relation(fields: [experimentId], references: [id], onDelete: Cascade)
+  actor      User?      @relation("ExperimentActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([experimentId, createdAt])
+  @@index([workspaceId])
+}
+
+model ExperimentAmendment {
+  id            String   @id @default(uuid())
+  experimentId  String
+  actorId       String?
+  fieldChanged  String
+  previousValue String
+  newValue      String
+  reason        String
+  createdAt     DateTime @default(now())
+
+  experiment Experiment @relation(fields: [experimentId], references: [id], onDelete: Cascade)
+  actor      User?      @relation("ExperimentAmender", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([experimentId, createdAt])
+}
+
+model DemoExperiment {
+  id               String   @id @default(uuid())
+  slug             String   @unique
+  demoBusinessSlug String
+  name             String
+  objective        String
+  hypothesis       String
+  primaryMetric    String
+  channel          String
+  experimentType   String
+  disclaimer       String
+  dashboardJson    Json
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([demoBusinessSlug])
+}
+
+enum AIRecommendationStatus {
+  NEW
+  REVIEWED
+  ACCEPTED
+  REJECTED
+  COMPLETED
+  DISMISSED
+}
+
+model AIConversation {
+  id          String   @id @default(uuid())
+  workspaceId String
+  userId      String
+  businessId  String?
+  title       String
+  datePreset  String   @default("last_30_days")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  business  Business?   @relation(fields: [businessId], references: [id], onDelete: SetNull)
+  messages  AIMessage[]
+
+  @@index([workspaceId, updatedAt])
+  @@index([userId])
+}
+
+model AIMessage {
+  id             String   @id @default(uuid())
+  conversationId String
+  role           String
+  content        String
+  citationsJson  Json?
+  provider       String?
+  model          String?
+  createdAt      DateTime @default(now())
+
+  conversation AIConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+}
+
+model AIUsageRecord {
+  id               String   @id @default(uuid())
+  workspaceId      String
+  userId           String?
+  feature          String
+  provider         String
+  model            String
+  status           String
+  promptTokens     Int      @default(0)
+  completionTokens Int      @default(0)
+  totalTokens      Int      @default(0)
+  createdAt        DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, createdAt])
+}
+
+model AIRecommendation {
+  id                      String                 @id @default(uuid())
+  workspaceId             String
+  businessId              String?
+  campaignId              String?
+  category                String
+  title                   String
+  description             String
+  supportingEvidence      String
+  expectedImpactDirection String
+  confidenceLevel         String
+  requiredAction          String
+  potentialRisk           String
+  status                  AIRecommendationStatus @default(NEW)
+  reportingPeriod         String
+  createdAt               DateTime               @default(now())
+  updatedAt               DateTime               @updatedAt
+
+  workspace Workspace                @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  business  Business?                @relation(fields: [businessId], references: [id], onDelete: SetNull)
+  campaign  Campaign?                @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  reviews   AIRecommendationReview[]
+
+  @@index([workspaceId, status])
+}
+
+model AIRecommendationReview {
+  id               String                 @id @default(uuid())
+  recommendationId String
+  actorId          String?
+  fromStatus       AIRecommendationStatus
+  toStatus         AIRecommendationStatus
+  notes            String?
+  reviewedAt       DateTime               @default(now())
+
+  recommendation AIRecommendation @relation(fields: [recommendationId], references: [id], onDelete: Cascade)
+  actor          User?            @relation("AIReviewer", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([recommendationId, reviewedAt])
+}
+
+model AIReport {
+  id              String   @id @default(uuid())
+  workspaceId     String
+  businessId      String?
+  actorId         String?
+  reportType      String
+  title           String
+  reportingPeriod String
+  dataSource      String
+  provider        String
+  model           String
+  contentJson     Json
+  createdAt       DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  business  Business? @relation(fields: [businessId], references: [id], onDelete: SetNull)
+  actor     User?     @relation("AIReportAuthor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, createdAt])
+}
