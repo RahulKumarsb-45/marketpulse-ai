@@ -44,6 +44,8 @@ model User {
   aiUsageRecords        AIUsageRecord[]
   aiRecommendationRevs  AIRecommendationReview[] @relation("AIReviewer")
   aiReports             AIReport[]               @relation("AIReportAuthor")
+  subscription          UserSubscription?
+  usageRecords          UsageRecord[]
 
   @@index([email])
 }
@@ -631,4 +633,119 @@ model AIReport {
   actor     User?     @relation("AIReportAuthor", fields: [actorId], references: [id], onDelete: SetNull)
 
   @@index([workspaceId, createdAt])
+}
+
+enum SubscriptionPlanCode {
+  FREE
+  PRO
+  MAX
+}
+
+enum BillingPeriod {
+  MONTHLY
+  ANNUAL
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  CANCELLED
+  PAST_DUE
+  EXPIRED
+}
+
+enum ContactInquiryType {
+  GENERAL
+  TECHNICAL_SUPPORT
+  PRICING_SUBSCRIPTION
+  PARTNERSHIP
+  FEATURE_REQUEST
+  BUG_REPORT
+  OTHER
+}
+
+model SubscriptionPlan {
+  id                   String               @id @default(uuid())
+  code                 SubscriptionPlanCode @unique
+  name                 String
+  description          String
+  monthlyPriceInr      Int
+  annualPriceInr       Int
+  annualDiscountPct    Int                  @default(0)
+  gstInclusive         Boolean              @default(false)
+  gstRatePct           Int                  @default(18)
+  maxBusinesses        Int?
+  aiDailyLimit         Int
+  monthlyExportLimit   Int
+  maxActiveExperiments Int?
+  isActive             Boolean              @default(true)
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
+
+  features      PlanFeature[]
+  subscriptions UserSubscription[]
+}
+
+model PlanFeature {
+  id          String   @id @default(uuid())
+  planId      String
+  featureKey  String
+  featureName String
+  accessLevel String
+  description String?
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  plan SubscriptionPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@unique([planId, featureKey])
+  @@index([planId, sortOrder])
+}
+
+model UserSubscription {
+  id                 String               @id @default(uuid())
+  userId             String               @unique
+  planId             String
+  planCode           SubscriptionPlanCode @default(FREE)
+  billingPeriod      BillingPeriod        @default(MONTHLY)
+  status             SubscriptionStatus   @default(ACTIVE)
+  currentPeriodStart DateTime             @default(now())
+  currentPeriodEnd   DateTime?
+  cancelAtPeriodEnd  Boolean              @default(false)
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+
+  user User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan SubscriptionPlan @relation(fields: [planId], references: [id], onDelete: Restrict)
+
+  @@index([planCode, status])
+}
+
+model UsageRecord {
+  id        String   @id @default(uuid())
+  userId    String
+  usageType String
+  periodKey String
+  count     Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, usageType, periodKey])
+  @@index([userId, periodKey])
+}
+
+model ContactSubmission {
+  id          String             @id @default(uuid())
+  fullName    String
+  email       String
+  subject     String
+  inquiryType ContactInquiryType
+  message     String
+  ipHash      String?
+  status      String             @default("RECEIVED")
+  createdAt   DateTime           @default(now())
+
+  @@index([createdAt])
+  @@index([email])
 }
