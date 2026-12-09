@@ -18,6 +18,7 @@ import {
   aiReportStructuredOutputSchema,
 } from '../validators/ai.validator';
 import { assertWorkspaceMembership } from './workspace.service';
+import { getWorkspaceOwnerAiDailyLimit } from './subscription.service';
 
 const SYSTEM_PROMPT_GUARD = `You are MarketPulse AI Marketing Analyst.
 STRICT RULES:
@@ -52,6 +53,8 @@ async function reserveWorkspaceQuota(params: {
   model: string;
 }): Promise<string> {
   const cfg = getAIConfig();
+  const planQuota = await getWorkspaceOwnerAiDailyLimit(params.workspaceId);
+  const effectiveDailyLimit = Math.min(cfg.dailyLimit, planQuota.aiDailyLimit);
   const now = new Date();
   const startOfDay = new Date(
     Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
@@ -70,9 +73,9 @@ async function reserveWorkspaceQuota(params: {
         ],
       },
     });
-    if (usedOrPending >= cfg.dailyLimit) {
+    if (usedOrPending >= effectiveDailyLimit) {
       throw new AIRateLimitError(
-        `Workspace daily AI request limit (${cfg.dailyLimit}) reached.`,
+        `Daily AI request limit (${effectiveDailyLimit} on ${planQuota.planName} plan) reached.`,
       );
     }
     const created = await tx.aIUsageRecord.create({
@@ -113,14 +116,17 @@ export async function getAIStatus(userId: string, workspaceId: string) {
   await assertWorkspaceMembership(userId, workspaceId);
   const cfg = getAIConfig();
   const provider = getActiveAIProvider();
-  const usedToday = await getUsedTodayCount(workspaceId);
+  const [usedToday, planQuota] = await Promise.all([
+    getUsedTodayCount(workspaceId),
+    getWorkspaceOwnerAiDailyLimit(workspaceId),
+  ]);
 
   return {
     enabled: cfg.enabled,
     configured: provider.isConfigured(),
     provider: provider.providerName,
     model: provider.modelName,
-    dailyLimit: cfg.dailyLimit,
+    dailyLimit: Math.min(cfg.dailyLimit, planQuota.aiDailyLimit),
     usedToday,
   };
 }

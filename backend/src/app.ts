@@ -10,11 +10,13 @@ import { analyticsRouter } from './routes/analytics.routes';
 import { authRouter } from './routes/auth.routes';
 import { businessRouter, workspaceBusinessRouter } from './routes/business.routes';
 import { campaignRouter } from './routes/campaign.routes';
+import { contactRouter } from './routes/contact.routes';
 import { demoExperimentRouter } from './routes/demo-experiment.routes';
 import { demoRouter } from './routes/demo.routes';
 import { experimentRouter } from './routes/experiment.routes';
 import { businessProductRouter, productRouter } from './routes/product.routes';
 import { simulatorRouter } from './routes/simulator.routes';
+import { subscriptionRouter } from './routes/subscription.routes';
 import { workspaceRouter } from './routes/workspace.routes';
 
 export function createApp() {
@@ -60,6 +62,8 @@ export function createApp() {
   app.use('/api/experiments', experimentRouter);
   app.use('/api/demo-experiments', demoExperimentRouter);
   app.use('/api/ai', aiRouter);
+  app.use('/api/contact', contactRouter);
+  app.use('/api/subscriptions', subscriptionRouter);
 
   app.use((_req, res) => {
     res.status(404).json({

@@ -23,6 +23,7 @@ import {
   getTrendAnalytics,
   type TrendGranularity,
 } from '../services/analytics-trends.service';
+import { consumeReportExportQuota } from '../services/subscription.service';
 
 export const analyticsRouter = Router();
 
@@ -183,6 +184,8 @@ analyticsRouter.get('/export', async (req, res, next) => {
     if (!validTypes.includes(reportType)) {
       throw new BadRequestError(`Invalid export report type: ${reportType}`);
     }
+
+    await consumeReportExportQuota(req.user!.id);
 
     const csv = await exportAnalyticsReportCsv(
       req.user!.id,

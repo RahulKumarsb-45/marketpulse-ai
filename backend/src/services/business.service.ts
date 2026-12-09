@@ -2,6 +2,7 @@ import { WorkspaceRole } from '@prisma/client';
 import { ConflictError, NotFoundError } from '../lib/errors';
 import { prisma } from '../lib/prisma';
 import { recordAuditLog } from './audit.service';
+import { assertCanCreateBusiness } from './subscription.service';
 import { assertWorkspaceMembership } from './workspace.service';
 
 export async function listBusinesses(userId: string, workspaceId: string) {
@@ -34,6 +35,8 @@ export async function createBusiness(
     WorkspaceRole.ADMIN,
     WorkspaceRole.MEMBER,
   ]);
+
+  await assertCanCreateBusiness(workspaceId);
 
   const business = await prisma.business.create({
     data: {

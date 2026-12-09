@@ -1,6 +1,7 @@
 import bcrypt from 'bcryptjs';
 import { ConflictError, UnauthorizedError } from '../lib/errors';
 import { prisma } from '../lib/prisma';
+import { ensureUserSubscription } from './subscription.service';
 
 const BCRYPT_ROUNDS = 12;
 
@@ -35,6 +36,8 @@ export async function registerUser(input: {
       updatedAt: true,
     },
   });
+
+  await ensureUserSubscription(user.id);
 
   return user;
 }
@@ -87,6 +90,8 @@ export async function getUserProfile(userId: string) {
   if (!user) {
     throw new UnauthorizedError('User not found');
   }
+
+  await ensureUserSubscription(user.id);
 
   return user;
 }
