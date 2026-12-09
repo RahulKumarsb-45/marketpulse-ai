@@ -3,6 +3,7 @@ import { requireAuth } from '../middleware/auth';
 import { validateBody, validateParams } from '../middleware/validate';
 import {
   createWorkspace,
+  getWorkspaceActivity,
   getWorkspaceById,
   listUserWorkspaces,
   updateWorkspace,
@@ -43,6 +44,19 @@ workspaceRouter.get('/:id', validateParams(uuidParamSchema), async (req, res, ne
     next(error);
   }
 });
+
+workspaceRouter.get(
+  '/:id/activity',
+  validateParams(uuidParamSchema),
+  async (req, res, next) => {
+    try {
+      const data = await getWorkspaceActivity(req.user!.id, String(req.params.id));
+      res.status(200).json(data);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 
 workspaceRouter.patch(
   '/:id',

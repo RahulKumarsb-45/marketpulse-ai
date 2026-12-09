@@ -300,6 +300,7 @@ function buildOptimizationSuggestion(
   productCost: Prisma.Decimal,
   totalBudget: Prisma.Decimal,
   channels: ChannelAssumptionInput[],
+  baseSummary: AggregateResult,
   baseChannels: ChannelResult[],
 ): OptimizationSuggestion {
   const disclaimer =
@@ -330,49 +331,88 @@ function buildOptimizationSuggestion(
     };
   }
 
-  // Score each channel by estimated ROAS (revenue per unit spend)
-  const scored = baseChannels.map((res) => ({
-    res,
-    roasNum: res.roas ? new Decimal(res.roas) : new Decimal(0),
-    currentBudget: new Decimal(res.allocatedBudget),
-  }));
+  const hundred = new Decimal(100);
+  // Compute marginal ROAS per additional unit of spend:
+  // - CPC channels scale linearly: marginalRoas = leadConv * custConv * sellingPrice / cpc
+  // - FIXED_TRAFFIC channels have fixed visits independent of ad spend: marginalRoas = 0
+  const entries = channels.map((ch, idx) => {
+    const res = baseChannels[idx];
+    const currentBudget = new Decimal(res.allocatedBudget);
+    const isCpc = ch.calculationModel === 'CPC';
+    let marginalRoas = new Decimal(0);
+    if (isCpc) {
+      const cpc = toDec(ch.estimatedCpc, '0');
+      const leadConv = clampConversionPct(toDec(ch.leadConversionRatePct)).div(hundred);
+      const custConv = clampConversionPct(toDec(ch.leadToCustomerRatePct)).div(hundred);
+      if (cpc.gt(0)) {
+        marginalRoas = leadConv.mul(custConv).mul(sellingPrice).div(cpc);
+      }
+    }
+    return {
+      idx,
+      ch,
+      res,
+      isCpc,
+      currentBudget,
+      marginalRoas,
+    };
+  });
 
-  const positiveScoreSum = scored.reduce(
-    (acc, item) => acc.plus(item.roasNum.gt(0) ? item.roasNum : new Decimal(0)),
-    new Decimal(0),
-  );
-
-  if (positiveScoreSum.lte(0)) {
+  const activePositiveCpc = entries.filter((e) => e.isCpc && e.marginalRoas.gt(0));
+  if (activePositiveCpc.length === 0) {
     return {
       canOptimize: false,
       disclaimer,
       rationale:
-        'No channel currently projects positive revenue from the entered assumptions.',
+        'No CPC channel currently projects positive revenue from the entered assumptions.',
       suggestedAllocations: [],
       projectedSummary: null,
     };
   }
 
-  // Re-weight proportionally to ROAS while keeping a minimum 10% floor per active channel
-  const floorPerChannel = totalAllocated.mul(new Decimal('0.10'));
-  const distributable = totalAllocated.minus(floorPerChannel.mul(scored.length));
+  const sortedByMarginal = [...activePositiveCpc].sort((a, b) =>
+    b.marginalRoas.cmp(a.marginalRoas),
+  );
+  const topChannel = sortedByMarginal[0];
 
-  const rawSuggested = scored.map((item) => {
+  // Check if all channels with positive budget or positive marginal ROAS have identical marginal ROAS
+  const activeChannels = entries.filter(
+    (e) => e.currentBudget.gt(0) || e.marginalRoas.gt(0),
+  );
+  const allEqualMarginal = activeChannels.every((e) =>
+    e.marginalRoas.minus(topChannel.marginalRoas).abs().lte(new Decimal('0.000001')),
+  );
+  if (allEqualMarginal) {
+    return {
+      canOptimize: false,
+      disclaimer,
+      rationale: `All active channels have equal estimated ROAS (${topChannel.marginalRoas.toFixed(2)}x), so reallocating budget does not change projected revenue or marketing contribution.`,
+      suggestedAllocations: [],
+      projectedSummary: null,
+    };
+  }
+
+  // Constrained linear optimization: preserve a 10% diversification floor per active channel
+  // and allocate remaining distributable budget to the highest marginal-ROAS channel.
+  const floorPerChannel = totalAllocated.mul(new Decimal('0.10'));
+  const distributable = totalAllocated.minus(floorPerChannel.mul(entries.length));
+
+  const rawSuggested = entries.map((entry) => {
     if (distributable.lte(0)) {
-      return totalAllocated.div(scored.length);
+      return totalAllocated.div(entries.length);
     }
-    const weight = item.roasNum.gt(0)
-      ? item.roasNum.div(positiveScoreSum)
-      : new Decimal(0);
-    return floorPerChannel.plus(distributable.mul(weight));
+    if (entry.idx === topChannel.idx) {
+      return floorPerChannel.plus(distributable);
+    }
+    return floorPerChannel;
   });
 
-  // Round to 2 decimals and adjust final channel so sum matches totalAllocated exactly
+  // Round to 2 decimals and adjust top channel so sum matches totalAllocated exactly
   const roundedBudgets = rawSuggested.map((b) => b.toDecimalPlaces(2));
   const roundedSum = roundedBudgets.reduce((s, b) => s.plus(b), new Decimal(0));
   const diff = totalAllocated.minus(roundedSum);
-  if (roundedBudgets.length > 0 && !diff.eq(0)) {
-    roundedBudgets[0] = roundedBudgets[0].plus(diff);
+  if (!diff.eq(0)) {
+    roundedBudgets[topChannel.idx] = roundedBudgets[topChannel.idx].plus(diff);
   }
 
   const optimizedChannelsInput: ChannelAssumptionInput[] = channels.map((ch, idx) => ({
@@ -392,26 +432,46 @@ function buildOptimizationSuggestion(
     },
   );
 
-  const sortedByRoas = [...scored].sort((a, b) => b.roasNum.cmp(a.roasNum));
-  const topChannel = sortedByRoas[0];
+  const currentContribution = new Decimal(baseSummary.marketingContribution);
+  const projectedContribution = new Decimal(projected.summary.marketingContribution);
+  const contributionGain = projectedContribution.minus(currentContribution);
+  const currentRevenue = new Decimal(baseSummary.revenue);
+  const projectedRevenue = new Decimal(projected.summary.revenue);
 
-  const suggestedAllocations = scored.map((item, idx) => {
-    const suggested = roundedBudgets[idx];
-    const delta = suggested.minus(item.currentBudget);
+  // Guardrail: never recommend an allocation that worsens or fails to improve marketing contribution
+  if (contributionGain.lte(0) || projectedRevenue.lt(currentRevenue)) {
     return {
-      channelCode: item.res.channelCode,
-      channelName: item.res.channelName,
-      currentBudget: item.currentBudget.toFixed(2),
+      canOptimize: false,
+      disclaimer,
+      rationale: projectedContribution.lt(0)
+        ? 'Your current allocation already minimizes projected loss under the 10% diversification floor. Note: current assumptions project a net loss (negative marketing contribution) across all channels.'
+        : 'Your current allocation already maximizes projected marketing contribution under the 10% diversification floor.',
+      suggestedAllocations: [],
+      projectedSummary: null,
+    };
+  }
+
+  const suggestedAllocations = entries.map((entry) => {
+    const suggested = roundedBudgets[entry.idx];
+    const delta = suggested.minus(entry.currentBudget);
+    return {
+      channelCode: entry.res.channelCode,
+      channelName: entry.res.channelName,
+      currentBudget: entry.currentBudget.toFixed(2),
       suggestedBudget: suggested.toFixed(2),
       delta: delta.toFixed(2),
-      estimatedRoas: item.res.roas,
+      estimatedRoas: entry.isCpc ? entry.marginalRoas.toFixed(4) : entry.res.roas,
     };
   });
+
+  const lossNote = projectedContribution.lt(0)
+    ? ' Note: all channels currently project negative marketing contribution (a net loss) under your assumptions, so this shift reduces the projected loss rather than generating a profit.'
+    : '';
 
   return {
     canOptimize: true,
     disclaimer,
-    rationale: `Shifting budget toward higher-ROAS channels (led by ${topChannel.res.channelName} at ${topChannel.roasNum.toFixed(2)}x estimated ROAS) while preserving a 10% diversification floor increases projected efficiency under your assumptions.`,
+    rationale: `Shifting budget toward higher-ROAS channels (led by ${topChannel.ch.channelName} at ${topChannel.marginalRoas.toFixed(2)}x estimated ROAS) while preserving a 10% diversification floor improves projected marketing contribution by ${contributionGain.toFixed(2)}.${lossNote}`,
     suggestedAllocations,
     projectedSummary: projected.summary,
   };
@@ -479,6 +539,7 @@ export function runMarketingSimulation(
     productCost,
     totalBudget,
     input.channels,
+    baseRun.summary,
     baseRun.channelResults,
   );
 

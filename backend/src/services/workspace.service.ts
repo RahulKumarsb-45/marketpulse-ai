@@ -152,3 +152,88 @@ export async function updateWorkspace(
 
   return workspace;
 }
+
+export async function getWorkspaceActivity(userId: string, workspaceId: string) {
+  await assertWorkspaceMembership(userId, workspaceId);
+
+  const [auditLogs, campaignEvents, experimentEvents] = await Promise.all([
+    prisma.auditLog.findMany({
+      where: { workspaceId },
+      orderBy: { createdAt: 'desc' },
+      take: 10,
+      select: {
+        id: true,
+        action: true,
+        targetType: true,
+        targetId: true,
+        metadata: true,
+        createdAt: true,
+      },
+    }),
+    prisma.campaignActivity.findMany({
+      where: { campaign: { workspaceId } },
+      orderBy: { createdAt: 'desc' },
+      take: 10,
+      select: {
+        id: true,
+        eventType: true,
+        summary: true,
+        createdAt: true,
+        campaign: { select: { id: true, name: true } },
+      },
+    }),
+    prisma.experimentActivity.findMany({
+      where: { experiment: { workspaceId } },
+      orderBy: { createdAt: 'desc' },
+      take: 10,
+      select: {
+        id: true,
+        eventType: true,
+        summary: true,
+        createdAt: true,
+        experiment: { select: { id: true, name: true } },
+      },
+    }),
+  ]);
+
+  const items = [
+    ...auditLogs.map((a) => {
+      const meta = (a.metadata ?? {}) as Record<string, unknown>;
+      const label = typeof meta.name === 'string' ? meta.name : a.targetType;
+      const href =
+        a.targetType === 'Business' && a.action !== 'BUSINESS_DELETED'
+          ? `/businesses/${a.targetId}`
+          : a.targetType === 'Workspace'
+            ? '/workspaces'
+            : '/businesses';
+      return {
+        id: `audit-${a.id}`,
+        title: a.action.replace(/_/g, ' '),
+        description: `${a.targetType}: ${label}`,
+        entityType: a.targetType,
+        href,
+        createdAt: a.createdAt.toISOString(),
+      };
+    }),
+    ...campaignEvents.map((c) => ({
+      id: `camp-${c.id}`,
+      title: c.eventType.replace(/_/g, ' '),
+      description: `${c.campaign.name} — ${c.summary}`,
+      entityType: 'Campaign',
+      href: `/campaigns/${c.campaign.id}`,
+      createdAt: c.createdAt.toISOString(),
+    })),
+    ...experimentEvents.map((e) => ({
+      id: `exp-${e.id}`,
+      title: e.eventType.replace(/_/g, ' '),
+      description: `${e.experiment.name} — ${e.summary}`,
+      entityType: 'Experiment',
+      href: `/experiments/${e.experiment.id}`,
+      createdAt: e.createdAt.toISOString(),
+    })),
+  ]
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    .slice(0, 12);
+
+  return { activities: items };
+}
