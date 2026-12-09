@@ -13,6 +13,7 @@ import {
   BusinessForm,
   type BusinessFormValues,
 } from '@/features/businesses/business-form';
+import { UpgradePrompt } from '@/features/subscriptions/upgrade-prompt';
 import { useWorkspace } from '@/features/workspaces/workspace-context';
 import { api, ApiClientError } from '@/lib/api-client';
 
@@ -21,11 +22,13 @@ export default function NewBusinessPage() {
   const { showToast } = useToast();
   const { activeWorkspace } = useWorkspace();
   const [serverError, setServerError] = React.useState<string | null>(null);
+  const [limitError, setLimitError] = React.useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
 
   const handleSubmit = async (values: BusinessFormValues) => {
     if (!activeWorkspace) return;
     setServerError(null);
+    setLimitError(null);
     setIsSubmitting(true);
     try {
       const res = await api.businesses.create(activeWorkspace.id, {
@@ -35,9 +38,13 @@ export default function NewBusinessPage() {
       showToast('Business created');
       router.push(`/businesses/${res.business.id}`);
     } catch (err) {
-      setServerError(
-        err instanceof ApiClientError ? err.message : 'Failed to create business',
-      );
+      if (err instanceof ApiClientError && err.code === 'PLAN_LIMIT_REACHED') {
+        setLimitError(err.message);
+      } else {
+        setServerError(
+          err instanceof ApiClientError ? err.message : 'Failed to create business',
+        );
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -72,7 +79,13 @@ export default function NewBusinessPage() {
                 Adding business under workspace <strong>{activeWorkspace.name}</strong>.
               </CardDescription>
             </CardHeader>
-            <CardContent>
+            <CardContent className="space-y-4">
+              {limitError && (
+                <UpgradePrompt
+                  title="Business Profile Limit Reached"
+                  message={limitError}
+                />
+              )}
               <BusinessForm
                 submitLabel="Create Business"
                 cancelHref="/businesses"
