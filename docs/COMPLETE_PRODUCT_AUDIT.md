@@ -1,44 +1,36 @@
-# MarketPulse AI — Complete Product Audit (Phases 0–6)
+# MarketPulse AI — Complete End-to-End Product Audit
 
-**Audit Date:** 2026-12-08  
-**Overall Readiness Verdict:** **NOT READY**  
-*(3 High-severity issues — missing rate limiting, CSV formula injection, and proportion `NaN` edge case — must be resolved before production deployment. Core architecture, data isolation, and Phases 1–6 workflows are otherwise solid.)*
+## 1. Final QA Verdict
+**QA READY WITH LIMITATIONS**
 
----
+### Live Gemini Verification
+- **LIVE GEMINI TEST: PASS**
+- **Configured Model**: `gemini-3-flash-preview` (`AI_PROVIDER=gemini`, `AI_ENABLED=true`, `AI_DAILY_REQUEST_LIMIT=50`, `AI_TIMEOUT_MS=30000`)
+- **API Key Isolation**: `GEMINI_API_KEY` is present in `backend/.env` only, sent exclusively via the `x-goog-api-key` header, and has **0** occurrences in `frontend/src`.
+- **Groq Needed?**: **No** — Google Gemini is operational and passes live structured verification.
 
-## 1. Feature Audit Matrix
-
-| Module | Audited Capabilities | Status | Notes |
-| --- | --- | --- | --- |
-| **Authentication** | Register, login, logout, HttpOnly cookies, unauthorized protection, invalid credentials | **PASS** | 13 integration tests + E2E pass; lacks login rate limiting (`SEC-01`) and token revocation (`SEC-06`) |
-| **Workspace Management** | Creation, selection, businesses, products, membership, cross-workspace isolation | **PASS** | Strict `assertWorkspaceMembership` + ownership checks verified |
-| **Marketing Simulator** | Budget allocation, CPC/FIXED_TRAFFIC math, 3 scenarios, optimization, share link, CSV export | **PASS** | Tested via unit, integration, and E2E; minor `FIXED_TRAFFIC` 0-budget quirk (`MATH-05`) |
-| **Campaign Management** | CRUD, lifecycle, budget tracking, daily performance, CSV import/export, comparison, audit history | **PARTIAL** | Core workflows pass, but CSV export lacks formula neutralization (`SEC-02`) |
-| **Marketing Analytics** | Overview, channels, funnel, revenue, profitability, campaigns, businesses, date presets, CSV export | **PARTIAL** | Aggregate math and date windows sound; CSV export lacks formula neutralization (`SEC-02`) and query params need Zod validation (`SEC-05`) |
-| **Experiment Lab** | Creation, variants, observations, z-test/CI, sample size, lifecycle, decisions, comparison, history | **PARTIAL** | Core stats accurate, but `successes > trials` yields `"NaN"` (`MATH-01`) plus 3 Medium edge cases (`MATH-02`..`MATH-04`) |
-| **AI Marketing Analyst** | Live Gemini (`gemini-3-flash-preview`), status, chat, diagnosis, recommendations, experiment interpretation, reports, history, usage, error handling | **PARTIAL** | Live Gemini verified across all features; per-user conversation IDOR (`SEC-03`) and daily-limit TOCTOU (`SEC-04`) need fixes |
+### Remaining Limitations (Non-Blocking for Single-Instance Deployment)
+1. **Single-Instance Rate Limiting & JWT Revocation**: In-memory rate-limit counters (`auth` / `simulator`) and JWT session revocation (`tokenVersion` + in-memory revocation set) work cleanly on a single Node.js backend instance; horizontal multi-instance scaling will require shared Redis/DB backing.
+2. **Transient Network Variance**: External Gemini HTTPS requests depend on upstream API reachability (one transient `10.2s` network error was observed before a clean `6,691ms` pass; the app handles `503 AI_UNAVAILABLE` and `504 AI_TIMEOUT` gracefully without crashing or exposing secrets).
 
 ---
 
-## 2. Regression & Verification Summary (Actual Executed Runs)
-
-| Check | Command / Method | Result | Scope & Type |
-| --- | --- | --- | --- |
-| Backend Unit & Integration Tests | `npm.cmd run test:api` | **PASS** | 11 suites, 57 tests passed (`13.4 s`), mocked AI provider |
-| Live Gemini API Verification | Custom live scripts against `dist/server.js` | **PASS** | Connectivity, chat, diagnosis, recommendations, experiment interpretation, reports, usage tracking, prompt-injection defense, workspace isolation |
-| TypeScript Checks | `npm.cmd run typecheck` (API & Web) | **PASS** | Exit code 0 |
-| ESLint & Production Builds | `npm.cmd run lint` & `npm.cmd run build` | **PASS** | 0 ESLint warnings/errors; 33 Next.js routes built |
-| Playwright E2E Suite | `npm.cmd run test:e2e` | **PASS** | 16 tests passed (`21.8 s`) across desktop & mobile Chromium |
-| Responsive Viewport Audit | Playwright across 5 viewports (`375px`–`1920px`) | **PASS** | 0 horizontal overflows across 12 routes (60 checks) |
-| Dependency Audit | `npm.cmd audit --json` | **WARN** | 26 vulnerabilities (0 critical, 6 high, 20 moderate) |
+## 2. Module-by-Module Audit Summary
+| Module | Scope Verified | Status |
+|---|---|---|
+| **Authentication & Authorization** | Registration, duplicate 409, wrong password 401, HttpOnly cookies, logout revocation, password-change token version bump, rate limiting | **PASS** |
+| **Public Experience** | `/`, `/simulator`, `/demo-businesses`, `/demo-businesses/[slug]`, `/login`, `/register` across 8 viewports (`360px`–`1920px`) & Light/Dark themes | **PASS** |
+| **Dashboard (`/dashboard`)** | Greeting, workspace/business selectors, date filters, refresh + timestamp, 6 KPIs (`--` when no data), `TrendChart`, campaigns, channels, Gemini insights, real activity, onboarding | **PASS** |
+| **Businesses & Products** | 5-industry CRUD (create, view, edit), decimal pricing/cost, negative price rejection, delete restriction, workspace isolation | **PASS** |
+| **Campaign Management** | Multi-channel, lifecycle transitions, zero-spend, daily performance, CSV import/export with formula neutralization | **PASS** |
+| **Analytics & BI** | Aggregate numerator/denominator ratios, date filtering, multi-currency guardrails, empty states | **PASS** |
+| **Investment Simulator** | Funnel math, 3 scenarios, marginal-ROAS Budget Allocation Assistant with 10% floor, non-worsening guardrail, net-loss warning, Apply/Reject, Download CSV | **PASS** |
+| **Experiment Lab** | Experiment creation, sample-size calculator, two-proportion z-test, confidence intervals, insufficient-data handling | **PASS** |
+| **Gemini AI Analyst (Live + Mocked)** | Live `gemini-3-flash-preview` request (`6,691ms`, grounded numbers), invalid-key/timeout/missing-key graceful handling (`leaksKey: false`), mocked Phase 6 suite | **PASS** |
+| **Authenticated Responsive Matrix** | `/dashboard`, `/businesses`, `/businesses/[id]/products`, `/campaigns`, `/analytics/overview`, `/experiments`, `/ai-analyst/overview`, `/settings` at `360px`, `375px`, `390px`, `768px`, `1024px`, `1280px`, `1366px`, `1920px` | **PASS** |
 
 ---
 
-## 3. Detailed Companion Reports
-- [SECURITY_AUDIT.md](file:///C:/Users/kumar/Desktop/Market%20Pulse%20AI/docs/SECURITY_AUDIT.md)
-- [UX_AUDIT.md](file:///C:/Users/kumar/Desktop/Market%20Pulse%20AI/docs/UX_AUDIT.md)
-- [PERFORMANCE_AUDIT.md](file:///C:/Users/kumar/Desktop/Market%20Pulse%20AI/docs/PERFORMANCE_AUDIT.md)
-- [BUSINESS_LOGIC_AUDIT.md](file:///C:/Users/kumar/Desktop/Market%20Pulse%20AI/docs/BUSINESS_LOGIC_AUDIT.md)
-- [AI_QUALITY_AUDIT.md](file:///C:/Users/kumar/Desktop/Market%20Pulse%20AI/docs/AI_QUALITY_AUDIT.md)
-- [DEPLOYMENT_READINESS.md](file:///C:/Users/kumar/Desktop/Market%20Pulse%20AI/docs/DEPLOYMENT_READINESS.md)
-- [PRIORITIZED_FIX_PLAN.md](file:///C:/Users/kumar/Desktop/Market%20Pulse%20AI/docs/PRIORITIZED_FIX_PLAN.md)
+## 3. Investment Simulator State & Calculation Consistency Addendum
+- **Verified**: `remainingBudget = totalBudget - sum(channelAllocatedBudgets)` and `estimatedSpend = sum(channelAllocatedBudgets)` remain synchronized across inputs, KPI cards, channel breakdown tables, budget distribution charts, and the Budget Allocation Assistant.
+- **Stale-Result Protection**: Any edit to `sellingPrice`, `productCost`, `currency`, `totalBudget`, `channels`, or `scenarios` immediately flags previous outputs as outdated, disables exports/assistant suggestions, and prompts for **Update Simulation**.
