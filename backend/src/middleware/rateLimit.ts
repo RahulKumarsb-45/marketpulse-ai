@@ -32,3 +32,11 @@ export function createPublicSimulatorRateLimiter(max = 60) {
     'Too many simulation requests. Please try again later.',
   );
 }
+
+export function createContactRateLimiter(max = 5) {
+  return createJsonRateLimiter(
+    15 * 60 * 1000,
+    max,
+    'Too many contact submissions from this IP. Please try again later.',
+  );
+}
