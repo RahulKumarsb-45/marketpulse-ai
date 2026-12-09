@@ -151,11 +151,18 @@ export default function AIAnalystOverviewPage() {
           onClick={handleRunDiagnosis}
           isLoading={isDiagnosing}
           disabled={!activeWorkspace}
+          title={!activeWorkspace ? 'Create or select a workspace first' : undefined}
         >
           <Stethoscope className="h-4 w-4" />
           Run AI Campaign Diagnosis
         </Button>
       </div>
+
+      {!activeWorkspace && (
+        <Alert variant="info" title="Workspace Required">
+          Create or select a workspace first to load grounded insights and run AI campaign diagnosis.
+        </Alert>
+      )}
 
       {isLoading ? (
         <PageLoading label="Loading grounded workspace context..." />
@@ -175,15 +182,19 @@ export default function AIAnalystOverviewPage() {
             </div>
 
             {/* Verified Metric Snapshot */}
+            {(() => {
+              const selectedBiz = businesses.find((b) => b.id === businessId);
+              const currency = selectedBiz?.currency || businesses[0]?.currency || 'USD';
+              return (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
               {[
                 {
                   label: 'Reported Spend',
-                  value: formatMoney(insights.context.overview.totalSpend, 'INR'),
+                  value: formatMoney(insights.context.overview.totalSpend, currency),
                 },
                 {
                   label: 'Reported Revenue',
-                  value: formatMoney(insights.context.overview.revenue, 'INR'),
+                  value: formatMoney(insights.context.overview.revenue, currency),
                 },
                 {
                   label: 'Marketing Contribution',
@@ -191,7 +202,7 @@ export default function AIAnalystOverviewPage() {
                     insights.context.overview.marketingContribution !== null
                       ? formatMoney(
                           insights.context.overview.marketingContribution,
-                          'INR',
+                          currency,
                         )
                       : 'N/A',
                 },
@@ -199,7 +210,7 @@ export default function AIAnalystOverviewPage() {
                   label: 'Average CAC',
                   value:
                     insights.context.overview.averageCac !== null
-                      ? formatMoney(insights.context.overview.averageCac, 'INR')
+                      ? formatMoney(insights.context.overview.averageCac, currency)
                       : 'N/A',
                 },
                 {
@@ -218,6 +229,8 @@ export default function AIAnalystOverviewPage() {
                 </Card>
               ))}
             </div>
+              );
+            })()}
 
             {/* Deterministic Grounded Risks & Opportunities */}
             <div className="grid gap-4 md:grid-cols-2">

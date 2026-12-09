@@ -138,7 +138,13 @@ export default function AIReportsPage() {
           >
             Generate Report
           </Button>
-          <Button variant="outline" size="icon" onClick={() => window.print()}>
+          <Button
+            variant="outline"
+            size="icon"
+            aria-label="Print AI reports"
+            title="Print AI reports"
+            onClick={() => window.print()}
+          >
             <Printer className="h-4 w-4" />
           </Button>
         </div>

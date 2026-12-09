@@ -1,17 +1,23 @@
 'use client';
 
 import * as React from 'react';
+import Link from 'next/link';
 import { BarChart3 } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
 import { HorizontalBarChart } from '@/components/ui/bar-chart';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
 import { Select } from '@/components/ui/select';
 import { PageLoading } from '@/components/ui/spinner';
+import { useAnalyticsFilters } from '@/features/analytics/analytics-context';
 import { AnalyticsShell } from '@/features/analytics/analytics-shell';
 import { useAnalyticsEndpoint } from '@/features/analytics/use-analytics-data';
+import { useWorkspace } from '@/features/workspaces/workspace-context';
+import { api } from '@/lib/api-client';
 import { formatMoney } from '@/lib/utils';
+import type { Business } from '@/types/api';
 
 interface OverviewResponse {
   window: { startDate: string; endDate: string };
@@ -62,13 +68,26 @@ export default function AnalyticsOverviewPage() {
   const [granularity, setGranularity] = React.useState<'daily' | 'weekly' | 'monthly'>(
     'daily',
   );
+  const { activeWorkspace } = useWorkspace();
+  const { filters } = useAnalyticsFilters();
+  const [businesses, setBusinesses] = React.useState<Business[]>([]);
   const { data, isLoading, error, reload } =
     useAnalyticsEndpoint<OverviewResponse>('overview');
   const { data: trendsData } = useAnalyticsEndpoint<TrendsResponse>('trends', {
     granularity,
   });
 
-  const currency = 'INR';
+  React.useEffect(() => {
+    if (!activeWorkspace) return;
+    api.businesses
+      .list(activeWorkspace.id)
+      .then((r) => setBusinesses(r.businesses))
+      .catch(() => {});
+  }, [activeWorkspace]);
+
+  const selectedBiz = businesses.find((b) => b.id === filters.businessId);
+  const currency =
+    selectedBiz?.currency || businesses[0]?.currency || 'USD';
 
   return (
     <AnalyticsShell
@@ -86,6 +105,11 @@ export default function AnalyticsOverviewPage() {
           icon={BarChart3}
           title="No performance records in this period"
           description="Log daily campaign performance or adjust your date range and filters to view analytics."
+          action={
+            <Link href="/campaigns">
+              <Button>Go to Campaigns</Button>
+            </Link>
+          }
         />
       ) : (
         <div className="space-y-6">

@@ -77,7 +77,7 @@ export function AIShell({
           )}
         </div>
 
-        <div className="flex gap-1 overflow-x-auto border-b pb-2 print:hidden">
+        <div className="flex flex-wrap gap-1.5 border-b pb-3 print:hidden">
           {AI_TABS.map((tab) => {
             const active = pathname === tab.href;
             return (
@@ -85,9 +85,9 @@ export function AIShell({
                 key={tab.href}
                 href={tab.href}
                 className={cn(
-                  'shrink-0 rounded-md px-3 py-1.5 text-sm font-medium transition-colors',
+                  'rounded-lg px-3 py-1.5 text-xs font-medium transition-colors sm:text-sm',
                   active
-                    ? 'bg-primary text-primary-foreground'
+                    ? 'bg-primary text-primary-foreground shadow-soft'
                     : 'text-muted-foreground hover:bg-accent hover:text-foreground',
                 )}
               >
