@@ -24,9 +24,9 @@ export function HorizontalBarChart({
   const max = Math.max(...items.map((i) => Math.max(0, i.value)), 0);
 
   return (
-    <div className="space-y-3 rounded-lg border bg-card p-4">
+    <div className="space-y-3 rounded-xl border bg-card p-5 shadow-soft print:break-inside-avoid print:space-y-2 print:p-3.5">
       <div>
-        <h4 className="text-sm font-semibold text-foreground">{title}</h4>
+        <h3 className="text-sm font-semibold text-foreground">{title}</h3>
         {description && (
           <p className="text-xs text-muted-foreground">{description}</p>
         )}

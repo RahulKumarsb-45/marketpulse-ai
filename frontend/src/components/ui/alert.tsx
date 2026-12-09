@@ -15,9 +15,11 @@ export function Alert({
   ...props
 }: AlertProps) {
   const styles = {
-    info: 'border-blue-200 bg-blue-50 text-blue-900',
-    success: 'border-emerald-200 bg-emerald-50 text-emerald-900',
-    error: 'border-red-200 bg-red-50 text-red-900',
+    info: 'border-blue-200 bg-blue-50/90 text-blue-900 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-200',
+    success:
+      'border-emerald-200 bg-emerald-50/90 text-emerald-900 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200',
+    error:
+      'border-red-200 bg-red-50/90 text-red-900 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-200',
   }[variant];
 
   const Icon =

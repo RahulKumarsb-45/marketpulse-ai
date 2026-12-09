@@ -41,14 +41,14 @@ export function DropdownMenu({ triggerLabel, items, className }: DropdownMenuPro
         aria-expanded={open}
         className="inline-flex h-9 items-center gap-1.5 rounded-md border border-input bg-card px-3 text-sm font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <span className="max-w-[160px] truncate">{triggerLabel}</span>
+        <span className="max-w-[92px] truncate sm:max-w-[160px]">{triggerLabel}</span>
         <ChevronDown className="h-4 w-4 text-muted-foreground" />
       </button>
 
       {open && (
         <div
           role="menu"
-          className="absolute right-0 z-40 mt-1.5 w-56 rounded-md border bg-card py-1 shadow-md"
+          className="absolute right-0 z-40 mt-1.5 w-56 rounded-xl border bg-card py-1 shadow-elevated animate-fade-in"
         >
           {items.map((item) => (
             <button
@@ -61,7 +61,7 @@ export function DropdownMenu({ triggerLabel, items, className }: DropdownMenuPro
               }}
               className={cn(
                 'flex w-full items-center px-3 py-2 text-left text-sm transition-colors hover:bg-accent',
-                item.destructive && 'text-destructive hover:bg-red-50',
+                item.destructive && 'text-destructive hover:bg-destructive/10',
               )}
             >
               {item.label}

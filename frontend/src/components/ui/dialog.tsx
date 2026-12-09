@@ -34,7 +34,7 @@ export function Dialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm animate-fade-in"
       role="dialog"
       aria-modal="true"
       aria-labelledby="dialog-title"
@@ -44,7 +44,7 @@ export function Dialog({
     >
       <div
         className={cn(
-          'relative w-full max-w-md rounded-lg border bg-card p-6 shadow-lg',
+          'relative max-h-[90vh] w-full max-w-md overflow-y-auto rounded-xl border bg-card p-6 shadow-elevated',
           className,
         )}
       >
