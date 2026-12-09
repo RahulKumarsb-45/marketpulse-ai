@@ -40,15 +40,28 @@ test.describe('MarketPulse AI — Direct Methodology & Sidebar Navigation', () =
       await expect(page.getByRole('tab', { name: catLabel })).toBeVisible();
     }
 
-    // Search & expand formula card
+    // Expand All and verify all 26 entries have the 4-part structure
+    await page.getByRole('button', { name: /expand all/i }).click();
+    await expect(page.getByText('What is this?', { exact: true })).toHaveCount(26);
+    await expect(page.getByText('Example with Calculation', { exact: true })).toHaveCount(26);
+    await expect(page.getByText('What does the result mean?', { exact: true })).toHaveCount(26);
+
+    // Verify no raw LaTeX or programming expressions are visible
+    const bodyText = await page.locator('main').innerText();
+    expect(bodyText).not.toContain('LaTeX:');
+    expect(bodyText).not.toContain('\\text{');
+    expect(bodyText).not.toContain('\\frac{');
+    expect(bodyText).not.toContain('runMarketingSimulation(');
+    expect(bodyText).not.toContain('CPC_mult');
+
+    // Search & verify Z-Test card
     await page.getByLabel(/search formulas/i).fill('Z-Test');
     const zTestBtn = page.getByRole('button', {
       name: /pooled two-proportion z-test/i,
     });
     await expect(zTestBtn).toBeVisible();
-    await zTestBtn.click();
-    await expect(page.getByText(/worked example/i)).toBeVisible();
-    await expect(page.getByText(/edge cases & limitations/i)).toBeVisible();
+    await expect(page.getByText(/Final Result: Z = 2\.7219/i)).toBeVisible();
+    await expect(page.getByText(/edge cases & limitations/i).first()).toBeVisible();
 
     // Ensure no horizontal overflow
     const overflow = await page.evaluate(

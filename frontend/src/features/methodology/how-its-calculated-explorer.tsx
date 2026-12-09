@@ -78,8 +78,8 @@ function FormulaCard({
           </div>
           <p className="text-xs text-muted-foreground">{entry.moduleLabel}</p>
           {!expanded && (
-            <p className="truncate font-mono text-xs text-foreground/80">
-              {entry.formulaPlain}
+            <p className="truncate text-xs text-foreground/80">
+              {entry.formulaPlain.replace(/\n+/g, '  ·  ')}
             </p>
           )}
         </div>
@@ -94,79 +94,106 @@ function FormulaCard({
 
       {expanded && (
         <div className="space-y-4 border-t px-4 py-4 text-sm">
-          {/* Formula Block */}
-          <div className="space-y-1.5">
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Mathematical Formula
-            </p>
-            <div className="overflow-x-auto rounded-lg border bg-muted/40 p-3">
-              <code className="block whitespace-pre-wrap font-mono text-xs font-medium text-foreground sm:text-sm">
-                {entry.formulaPlain}
-              </code>
-              <p className="mt-1.5 font-mono text-[11px] text-muted-foreground">
-                LaTeX: {entry.formulaLatex}
-              </p>
-            </div>
-          </div>
-
-          {/* Variables */}
-          <div className="space-y-1.5">
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Variables
-            </p>
-            <ul className="grid gap-1.5 sm:grid-cols-2">
-              {entry.variables.map((v) => (
-                <li
-                  key={v.symbol}
-                  className="rounded-md border bg-background px-2.5 py-1.5 text-xs"
-                >
-                  <code className="font-mono font-semibold text-primary">
-                    {v.symbol}
-                  </code>
-                  <span className="text-muted-foreground"> — {v.meaning}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          {/* Simple Explanation */}
+          {/* 1. What is this? */}
           <div className="space-y-1">
             <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Brief Note
+              What is this?
             </p>
             <p className="text-xs leading-relaxed text-foreground sm:text-sm">
               {entry.summary}
             </p>
           </div>
 
-          {/* Worked Numerical Example */}
-          <div className="space-y-1.5 rounded-lg border border-primary/20 bg-primary/5 p-3">
-            <p className="text-xs font-semibold uppercase tracking-wide text-primary">
-              Worked Example (Illustrative Values)
+          {/* 2. Formula & Variables */}
+          <div className="space-y-2">
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Formula
             </p>
-            <ul className="space-y-0.5 text-xs text-muted-foreground">
-              {entry.example.inputs.map((inp) => (
-                <li key={inp}>• {inp}</li>
+            <div className="overflow-x-auto rounded-lg border bg-muted/40 p-3.5">
+              <p className="whitespace-pre-line text-sm font-medium leading-relaxed text-foreground">
+                {entry.formulaPlain}
+              </p>
+            </div>
+            <ul className="grid gap-1.5 sm:grid-cols-2">
+              {entry.variables.map((v) => (
+                <li
+                  key={v.symbol}
+                  className="rounded-md border bg-background px-2.5 py-1.5 text-xs"
+                >
+                  <span className="font-semibold text-primary">{v.symbol}</span>
+                  <span className="text-muted-foreground"> — {v.meaning}</span>
+                </li>
               ))}
             </ul>
-            <p className="font-mono text-xs text-foreground">
-              {entry.example.calculation}
+          </div>
+
+          {/* 3. Example with Calculation */}
+          <div className="space-y-2.5 rounded-lg border border-primary/20 bg-primary/5 p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-semibold uppercase tracking-wide text-primary">
+                Example with Calculation
+              </p>
+              <Badge variant="outline" className="text-[11px]">
+                {entry.example.isIllustrativeProjection
+                  ? 'Illustrative Projection'
+                  : 'Illustrative Example'}
+              </Badge>
+            </div>
+
+            <div className="space-y-1">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                Input Values
+              </p>
+              <ul className="space-y-0.5 text-xs text-foreground">
+                {entry.example.inputs.map((inp) => (
+                  <li key={inp}>• {inp}</li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="space-y-1">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                Step-by-Step Calculation
+              </p>
+              <div className="space-y-1 rounded-md border bg-background/80 p-2.5 text-xs text-foreground sm:text-sm">
+                {entry.example.steps.map((step) => (
+                  <p key={step}>{step}</p>
+                ))}
+              </div>
+            </div>
+
+            <div className="rounded-md border border-primary/30 bg-background px-3 py-2">
+              <p className="text-xs font-semibold text-primary sm:text-sm">
+                Final Result: {entry.example.result}
+              </p>
+            </div>
+          </div>
+
+          {/* 4. What does the result mean? */}
+          <div className="space-y-1 rounded-lg border bg-muted/20 p-3">
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              What does the result mean?
             </p>
-            <p className="text-xs font-semibold text-foreground">
-              Result: {entry.example.result}
+            <p className="text-xs leading-relaxed text-foreground sm:text-sm">
+              {entry.example.meaning}
             </p>
           </div>
 
           {/* Source & Edge Cases */}
           <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-1 rounded-lg border bg-muted/20 p-3">
+            <div className="space-y-2 rounded-lg border bg-muted/20 p-3">
               <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                Data Source &amp; Implementation
+                Data Source
               </p>
-              <p className="text-xs text-foreground">{entry.dataSource}</p>
-              <p className="font-mono text-[11px] text-muted-foreground">
-                {entry.sourceFile}
-              </p>
+              <p className="text-xs leading-relaxed text-foreground">{entry.dataSource}</p>
+              <details className="pt-1 text-xs text-muted-foreground">
+                <summary className="cursor-pointer font-medium hover:text-foreground">
+                  Technical Implementation Details
+                </summary>
+                <p className="mt-1 font-mono text-[11px] text-muted-foreground">
+                  Source module: {entry.sourceFile}
+                </p>
+              </details>
             </div>
             <div className="space-y-1 rounded-lg border bg-muted/20 p-3">
               <p className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
