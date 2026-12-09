@@ -255,6 +255,11 @@ export default function ExperimentResultsPage() {
                             {c.controlSampleSize.toLocaleString()} /{' '}
                             {c.treatmentSampleSize.toLocaleString()}
                           </div>
+                          <div className="text-[11px] text-muted-foreground">
+                            {c.status === 'INSUFFICIENT_DATA'
+                              ? 'Insufficient sample size'
+                              : 'Sufficient for z-test'}
+                          </div>
                         </div>
                         <div>
                           <span className="text-xs text-muted-foreground">
@@ -285,6 +290,36 @@ export default function ExperimentResultsPage() {
                           </div>
                         </div>
                       </div>
+
+                      {(() => {
+                        const ctrlSum = variantSummaries.find(
+                          (v) => v.variantId === c.controlVariantId,
+                        );
+                        const trtSum = variantSummaries.find(
+                          (v) => v.variantId === c.treatmentVariantId,
+                        );
+                        if (!ctrlSum || !trtSum) return null;
+                        const revDelta = Number(trtSum.revenue) - Number(ctrlSum.revenue);
+                        const spendDelta = Number(trtSum.spend) - Number(ctrlSum.spend);
+                        return (
+                          <div className="rounded-md bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+                            <strong className="text-foreground">Practical Business Impact:</strong>{' '}
+                            Revenue delta{' '}
+                            <span className="font-medium text-foreground">
+                              {revDelta >= 0 ? '+' : ''}
+                              {formatMoney(revDelta.toFixed(2), currency)}
+                            </span>{' '}
+                            · Spend delta{' '}
+                            <span className="font-medium text-foreground">
+                              {spendDelta >= 0 ? '+' : ''}
+                              {formatMoney(spendDelta.toFixed(2), currency)}
+                            </span>
+                            {c.status === 'INSUFFICIENT_DATA'
+                              ? ' — Do not declare a winner yet; sample size is insufficient.'
+                              : ''}
+                          </div>
+                        );
+                      })()}
 
                       <p className="text-xs text-muted-foreground">{c.explanation}</p>
                     </div>
