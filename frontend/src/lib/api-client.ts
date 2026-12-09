@@ -7,6 +7,8 @@ import type {
   CampaignPerformanceRecord,
   CampaignStatus,
   ChannelAssumptionInput,
+  ContactSubmissionPayload,
+  ContactSubmissionResponse,
   CsvImportPreviewResult,
   DemoBusinessDetail,
   DemoBusinessSummary,
@@ -19,11 +21,13 @@ import type {
   ExperimentVariant,
   Product,
   ProductType,
+  PublicPlansResponse,
   SampleSizeCalculationResult,
   SavedSimulation,
   ScenarioMultiplierInput,
   SimulationEngineOutput,
   User,
+  UserSubscriptionSummary,
   VariantMetricsSummary,
   VariantPairwiseComparison,
   Workspace,
@@ -120,6 +124,17 @@ export const api = {
         method: 'PATCH',
         body: JSON.stringify(data),
       }),
+    activity: (id: string) =>
+      request<{
+        activities: Array<{
+          id: string;
+          title: string;
+          description: string;
+          entityType: string;
+          href: string;
+          createdAt: string;
+        }>;
+      }>(`/api/workspaces/${id}/activity`),
   },
 
   businesses: {
@@ -483,6 +498,15 @@ export const api = {
         `/api/experiments/${experimentId}/variants`,
         { method: 'POST', body: JSON.stringify(data) },
       ),
+    updateVariant: (
+      experimentId: string,
+      variantId: string,
+      data: Record<string, unknown>,
+    ) =>
+      request<{ variant: ExperimentVariant }>(
+        `/api/experiments/${experimentId}/variants/${variantId}`,
+        { method: 'PATCH', body: JSON.stringify(data) },
+      ),
     removeVariant: (experimentId: string, variantId: string) =>
       request<{ message: string }>(
         `/api/experiments/${experimentId}/variants/${variantId}`,
@@ -492,6 +516,20 @@ export const api = {
       request<{ observation: ExperimentObservation }>(
         `/api/experiments/${experimentId}/observations`,
         { method: 'POST', body: JSON.stringify(data) },
+      ),
+    updateObservation: (
+      experimentId: string,
+      observationId: string,
+      data: Record<string, unknown>,
+    ) =>
+      request<{ observation: ExperimentObservation }>(
+        `/api/experiments/${experimentId}/observations/${observationId}`,
+        { method: 'PATCH', body: JSON.stringify(data) },
+      ),
+    deleteObservation: (experimentId: string, observationId: string) =>
+      request<{ message: string }>(
+        `/api/experiments/${experimentId}/observations/${observationId}`,
+        { method: 'DELETE' },
       ),
     sampleSize: (experimentId: string, params: Record<string, string>) => {
       const qs = new URLSearchParams(params);
@@ -533,5 +571,23 @@ export const api = {
       request<{ disclaimer: string; experiments: DemoExperimentItem[] }>(
         '/api/demo-experiments',
       ),
+  },
+
+  subscriptions: {
+    plans: () => request<PublicPlansResponse>('/api/subscriptions/plans'),
+    me: () => request<UserSubscriptionSummary>('/api/subscriptions/me'),
+    checkout: (data: { planCode: string; billingPeriod: string }) =>
+      request<{ message: string }>('/api/subscriptions/checkout', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+  },
+
+  contact: {
+    submit: (data: ContactSubmissionPayload) =>
+      request<ContactSubmissionResponse>('/api/contact', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
   },
 };

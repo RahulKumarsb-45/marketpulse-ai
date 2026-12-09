@@ -494,3 +494,121 @@ export interface DemoExperimentItem {
     comparison: VariantPairwiseComparison;
   };
 }
+
+export type SubscriptionPlanCode = 'FREE' | 'PRO' | 'MAX';
+export type BillingPeriod = 'MONTHLY' | 'ANNUAL';
+export type SubscriptionStatus = 'ACTIVE' | 'CANCELLED' | 'PAST_DUE' | 'EXPIRED';
+
+export interface PlanFeatureItem {
+  id: string;
+  featureKey: string;
+  featureName: string;
+  accessLevel: string;
+  description: string | null;
+  sortOrder: number;
+}
+
+export interface SubscriptionPlanItem {
+  id: string;
+  code: SubscriptionPlanCode;
+  name: string;
+  description: string;
+  monthlyPriceInr: number;
+  annualPriceInr: number;
+  annualDiscountPct: number;
+  gstInclusive: boolean;
+  gstRatePct: number;
+  maxBusinesses: number | null;
+  aiDailyLimit: number;
+  monthlyExportLimit: number;
+  maxActiveExperiments: number | null;
+  recommended: boolean;
+  ctaLabel: string;
+  features: PlanFeatureItem[];
+}
+
+export interface PublicPlansResponse {
+  currency: string;
+  gstNote: string;
+  billingModel: {
+    gstInclusive: boolean;
+    gstRatePct: number;
+    annualDiscountPct: number;
+  };
+  paymentGateway: {
+    configured: boolean;
+    provider: string | null;
+    recommendedFutureProvider: string;
+    message: string;
+  };
+  plans: SubscriptionPlanItem[];
+}
+
+export interface UserSubscriptionSummary {
+  subscription: {
+    id: string;
+    planCode: SubscriptionPlanCode;
+    planName: string;
+    description: string;
+    billingPeriod: BillingPeriod;
+    status: SubscriptionStatus;
+    currentPeriodStart: string;
+    currentPeriodEnd: string | null;
+    cancelAtPeriodEnd: boolean;
+    monthlyPriceInr: number;
+    annualPriceInr: number;
+    gstInclusive: boolean;
+    gstRatePct: number;
+  };
+  limits: {
+    maxBusinesses: number | null;
+    aiDailyLimit: number;
+    monthlyExportLimit: number;
+    maxActiveExperiments: number | null;
+  };
+  usage: {
+    businesses: number;
+    aiRequestsToday: number;
+    exportsThisMonth: number;
+    activeExperiments: number;
+  };
+  remaining: {
+    businesses: number | null;
+    aiRequestsToday: number;
+    exportsThisMonth: number;
+    activeExperiments: number | null;
+  };
+  paymentGateway: {
+    configured: boolean;
+    provider: string | null;
+    recommendedFutureProvider: string;
+    message: string;
+  };
+}
+
+export type ContactInquiryType =
+  | 'GENERAL'
+  | 'TECHNICAL_SUPPORT'
+  | 'PRICING_SUBSCRIPTION'
+  | 'PARTNERSHIP'
+  | 'FEATURE_REQUEST'
+  | 'BUG_REPORT'
+  | 'OTHER';
+
+export interface ContactSubmissionPayload {
+  fullName: string;
+  email: string;
+  subject: string;
+  inquiryType: ContactInquiryType;
+  message: string;
+  website?: string;
+}
+
+export interface ContactSubmissionResponse {
+  submission: {
+    id: string;
+    status: string;
+    createdAt: string;
+    message: string;
+  };
+}
