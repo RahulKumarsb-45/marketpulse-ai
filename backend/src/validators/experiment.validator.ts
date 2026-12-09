@@ -147,7 +147,7 @@ export const createObservationSchema = z.object({
 });
 
 export const updateObservationSchema = createObservationSchema
-  .omit({ variantId: true, reportDate: true, source: true })
+  .omit({ source: true })
   .partial();
 
 export const createDecisionSchema = z.object({

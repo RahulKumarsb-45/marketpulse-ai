@@ -19,6 +19,7 @@ import {
   type VariantObservationTotals,
 } from './experiment-statistics';
 import { assertWorkspaceMembership } from './workspace.service';
+import { assertCanCreateOrResumeExperiment } from './subscription.service';
 
 const CRITICAL_DESIGN_FIELDS = [
   'hypothesis',
@@ -134,6 +135,8 @@ export async function createExperiment(
       );
     }
   }
+
+  await assertCanCreateOrResumeExperiment(input.workspaceId);
 
   const created = await prisma.$transaction(async (tx) => {
     const exp = await tx.experiment.create({
@@ -475,9 +478,27 @@ export async function addVariant(
     endDate?: string | null;
   },
 ) {
-  const exp = await prisma.experiment.findUnique({ where: { id: experimentId } });
+  const exp = await prisma.experiment.findUnique({
+    where: { id: experimentId },
+    include: { variants: { select: { id: true, name: true } } },
+  });
   if (!exp) throw new NotFoundError('Experiment not found');
   await assertWorkspaceMembership(userId, exp.workspaceId);
+
+  if (
+    exp.status === ExperimentStatus.COMPLETED ||
+    exp.status === ExperimentStatus.CANCELLED ||
+    exp.status === ExperimentStatus.ARCHIVED
+  ) {
+    throw new BadRequestError(
+      'Variants cannot be added to a completed, cancelled, or archived experiment',
+    );
+  }
+
+  const normalizedName = input.name.trim().toLowerCase();
+  if (exp.variants.some((v) => v.name.trim().toLowerCase() === normalizedName)) {
+    throw new ConflictError(`A variant named "${input.name.trim()}" already exists in this experiment`);
+  }
 
   const variant = await prisma.$transaction(async (tx) => {
     const created = await tx.experimentVariant.create({
@@ -521,42 +542,98 @@ export async function updateVariant(
 ) {
   const variant = await prisma.experimentVariant.findUnique({
     where: { id: variantId },
-    include: { experiment: { select: { id: true, workspaceId: true } } },
+    include: {
+      experiment: {
+        select: {
+          id: true,
+          workspaceId: true,
+          status: true,
+          variants: { select: { id: true, name: true } },
+        },
+      },
+    },
   });
   if (!variant || variant.experimentId !== experimentId) {
     throw new NotFoundError('Variant not found');
   }
   await assertWorkspaceMembership(userId, variant.experiment.workspaceId);
 
-  const updated = await prisma.experimentVariant.update({
-    where: { id: variantId },
-    data: {
-      ...(input.name !== undefined ? { name: String(input.name) } : {}),
-      ...(input.isControl !== undefined ? { isControl: Boolean(input.isControl) } : {}),
-      ...(input.description !== undefined
-        ? { description: input.description ? String(input.description) : null }
-        : {}),
-      ...(input.hypothesis !== undefined
-        ? { hypothesis: input.hypothesis ? String(input.hypothesis) : null }
-        : {}),
-      ...(input.channel !== undefined ? { channel: String(input.channel) } : {}),
-      ...(input.creativeDescription !== undefined
-        ? {
-            creativeDescription: input.creativeDescription
-              ? String(input.creativeDescription)
-              : null,
-          }
-        : {}),
-      ...(input.landingPageUrl !== undefined
-        ? { landingPageUrl: input.landingPageUrl ? String(input.landingPageUrl) : null }
-        : {}),
-      ...(input.budgetAllocation !== undefined
-        ? { budgetAllocation: String(input.budgetAllocation) }
-        : {}),
-      ...(input.targetAudience !== undefined
-        ? { targetAudience: input.targetAudience ? String(input.targetAudience) : null }
-        : {}),
-    },
+  const expStatus = variant.experiment.status;
+  if (
+    expStatus === ExperimentStatus.COMPLETED ||
+    expStatus === ExperimentStatus.CANCELLED ||
+    expStatus === ExperimentStatus.ARCHIVED
+  ) {
+    throw new BadRequestError(
+      'Variants cannot be edited after an experiment is completed, cancelled, or archived',
+    );
+  }
+
+  if (expStatus === ExperimentStatus.RUNNING || expStatus === ExperimentStatus.PAUSED) {
+    if (
+      (input.isControl !== undefined && Boolean(input.isControl) !== variant.isControl) ||
+      (input.channel !== undefined && String(input.channel) !== variant.channel)
+    ) {
+      throw new BadRequestError(
+        'Variant role and marketing channel cannot be changed while an experiment is running or paused',
+      );
+    }
+  }
+
+  if (input.name !== undefined) {
+    const nextName = String(input.name).trim();
+    const normalizedNext = nextName.toLowerCase();
+    const dup = variant.experiment.variants.find(
+      (v) => v.id !== variantId && v.name.trim().toLowerCase() === normalizedNext,
+    );
+    if (dup) {
+      throw new ConflictError(`A variant named "${nextName}" already exists in this experiment`);
+    }
+  }
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const saved = await tx.experimentVariant.update({
+      where: { id: variantId },
+      data: {
+        ...(input.name !== undefined ? { name: String(input.name).trim() } : {}),
+        ...(input.isControl !== undefined ? { isControl: Boolean(input.isControl) } : {}),
+        ...(input.description !== undefined
+          ? { description: input.description ? String(input.description) : null }
+          : {}),
+        ...(input.hypothesis !== undefined
+          ? { hypothesis: input.hypothesis ? String(input.hypothesis) : null }
+          : {}),
+        ...(input.channel !== undefined ? { channel: String(input.channel) } : {}),
+        ...(input.creativeDescription !== undefined
+          ? {
+              creativeDescription: input.creativeDescription
+                ? String(input.creativeDescription)
+                : null,
+            }
+          : {}),
+        ...(input.landingPageUrl !== undefined
+          ? { landingPageUrl: input.landingPageUrl ? String(input.landingPageUrl) : null }
+          : {}),
+        ...(input.budgetAllocation !== undefined
+          ? { budgetAllocation: String(input.budgetAllocation) }
+          : {}),
+        ...(input.targetAudience !== undefined
+          ? { targetAudience: input.targetAudience ? String(input.targetAudience) : null }
+          : {}),
+      },
+    });
+
+    await tx.experimentActivity.create({
+      data: {
+        experimentId,
+        workspaceId: variant.experiment.workspaceId,
+        actorId: userId,
+        eventType: 'VARIANT_UPDATED',
+        summary: `Updated variant "${saved.name}"`,
+      },
+    });
+
+    return saved;
   });
 
   return serializeVariant(updated);
@@ -595,6 +672,28 @@ export async function removeVariant(
   await prisma.experimentVariant.delete({ where: { id: variantId } });
 }
 
+function validateObservationConsistency(metrics: {
+  impressions: number;
+  clicks: number;
+  visitors: number;
+  conversions: number;
+}) {
+  if (metrics.clicks > metrics.impressions) {
+    throw new BadRequestError('Clicks cannot exceed impressions');
+  }
+  const eligiblePopulation =
+    metrics.visitors > 0
+      ? metrics.visitors
+      : metrics.clicks > 0
+        ? metrics.clicks
+        : metrics.impressions;
+  if (metrics.conversions > eligiblePopulation) {
+    throw new BadRequestError(
+      'Conversions cannot exceed the eligible population (visitors, clicks, or impressions)',
+    );
+  }
+}
+
 export async function addObservation(
   userId: string,
   experimentId: string,
@@ -626,6 +725,13 @@ export async function addObservation(
   if (!variant) {
     throw new BadRequestError('Variant does not belong to this experiment');
   }
+
+  validateObservationConsistency({
+    impressions: input.impressions,
+    clicks: input.clicks,
+    visitors: input.visitors,
+    conversions: input.conversions,
+  });
 
   const reportDateObj = new Date(`${input.reportDate}T00:00:00.000Z`);
   const dup = await prisma.experimentObservation.findUnique({
@@ -688,39 +794,132 @@ export async function updateObservation(
 ) {
   const existing = await prisma.experimentObservation.findUnique({
     where: { id: observationId },
-    include: { experiment: { select: { workspaceId: true } } },
+    include: {
+      experiment: {
+        select: {
+          workspaceId: true,
+          variants: { select: { id: true, name: true } },
+        },
+      },
+    },
   });
   if (!existing || existing.experimentId !== experimentId) {
     throw new NotFoundError('Observation not found');
   }
   await assertWorkspaceMembership(userId, existing.experiment.workspaceId);
 
-  const updated = await prisma.experimentObservation.update({
-    where: { id: observationId },
-    data: {
-      ...(input.impressions !== undefined
-        ? { impressions: Number(input.impressions) }
-        : {}),
-      ...(input.reach !== undefined ? { reach: Number(input.reach) } : {}),
-      ...(input.clicks !== undefined ? { clicks: Number(input.clicks) } : {}),
-      ...(input.visitors !== undefined ? { visitors: Number(input.visitors) } : {}),
-      ...(input.leads !== undefined ? { leads: Number(input.leads) } : {}),
-      ...(input.qualifiedLeads !== undefined
-        ? { qualifiedLeads: Number(input.qualifiedLeads) }
-        : {}),
-      ...(input.customers !== undefined ? { customers: Number(input.customers) } : {}),
-      ...(input.conversions !== undefined
-        ? { conversions: Number(input.conversions) }
-        : {}),
-      ...(input.revenue !== undefined ? { revenue: String(input.revenue) } : {}),
-      ...(input.spend !== undefined ? { spend: String(input.spend) } : {}),
-      ...(input.notes !== undefined
-        ? { notes: input.notes ? String(input.notes) : null }
-        : {}),
+  const nextVariantId =
+    input.variantId !== undefined ? String(input.variantId) : existing.variantId;
+  const targetVariant = existing.experiment.variants.find((v) => v.id === nextVariantId);
+  if (!targetVariant) {
+    throw new BadRequestError('Variant does not belong to this experiment');
+  }
+
+  const nextReportDateStr =
+    input.reportDate !== undefined
+      ? String(input.reportDate)
+      : existing.reportDate.toISOString().slice(0, 10);
+  const nextReportDateObj = new Date(`${nextReportDateStr}T00:00:00.000Z`);
+
+  const dup = await prisma.experimentObservation.findUnique({
+    where: {
+      variantId_reportDate_source: {
+        variantId: nextVariantId,
+        reportDate: nextReportDateObj,
+        source: existing.source,
+      },
     },
+  });
+  if (dup && dup.id !== observationId) {
+    throw new ConflictError(
+      `An observation for ${targetVariant.name} on ${nextReportDateStr} (${existing.source}) already exists.`,
+    );
+  }
+
+  validateObservationConsistency({
+    impressions:
+      input.impressions !== undefined ? Number(input.impressions) : existing.impressions,
+    clicks: input.clicks !== undefined ? Number(input.clicks) : existing.clicks,
+    visitors: input.visitors !== undefined ? Number(input.visitors) : existing.visitors,
+    conversions:
+      input.conversions !== undefined ? Number(input.conversions) : existing.conversions,
+  });
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const saved = await tx.experimentObservation.update({
+      where: { id: observationId },
+      data: {
+        ...(input.variantId !== undefined ? { variantId: nextVariantId } : {}),
+        ...(input.reportDate !== undefined ? { reportDate: nextReportDateObj } : {}),
+        ...(input.impressions !== undefined
+          ? { impressions: Number(input.impressions) }
+          : {}),
+        ...(input.reach !== undefined ? { reach: Number(input.reach) } : {}),
+        ...(input.clicks !== undefined ? { clicks: Number(input.clicks) } : {}),
+        ...(input.visitors !== undefined ? { visitors: Number(input.visitors) } : {}),
+        ...(input.leads !== undefined ? { leads: Number(input.leads) } : {}),
+        ...(input.qualifiedLeads !== undefined
+          ? { qualifiedLeads: Number(input.qualifiedLeads) }
+          : {}),
+        ...(input.customers !== undefined ? { customers: Number(input.customers) } : {}),
+        ...(input.conversions !== undefined
+          ? { conversions: Number(input.conversions) }
+          : {}),
+        ...(input.revenue !== undefined ? { revenue: String(input.revenue) } : {}),
+        ...(input.spend !== undefined ? { spend: String(input.spend) } : {}),
+        ...(input.notes !== undefined
+          ? { notes: input.notes ? String(input.notes) : null }
+          : {}),
+      },
+    });
+
+    await tx.experimentActivity.create({
+      data: {
+        experimentId,
+        workspaceId: existing.experiment.workspaceId,
+        actorId: userId,
+        eventType: 'OBSERVATION_UPDATED',
+        summary: `Updated ${existing.source} observation for "${targetVariant.name}" on ${nextReportDateStr}`,
+      },
+    });
+
+    return saved;
   });
 
   return serializeObservation(updated);
+}
+
+export async function deleteObservation(
+  userId: string,
+  experimentId: string,
+  observationId: string,
+) {
+  const existing = await prisma.experimentObservation.findUnique({
+    where: { id: observationId },
+    include: {
+      variant: { select: { name: true } },
+      experiment: { select: { workspaceId: true } },
+    },
+  });
+  if (!existing || existing.experimentId !== experimentId) {
+    throw new NotFoundError('Observation not found');
+  }
+  await assertWorkspaceMembership(userId, existing.experiment.workspaceId);
+
+  const dateStr = existing.reportDate.toISOString().slice(0, 10);
+
+  await prisma.$transaction(async (tx) => {
+    await tx.experimentObservation.delete({ where: { id: observationId } });
+    await tx.experimentActivity.create({
+      data: {
+        experimentId,
+        workspaceId: existing.experiment.workspaceId,
+        actorId: userId,
+        eventType: 'OBSERVATION_DELETED',
+        summary: `Deleted ${existing.source} observation for "${existing.variant.name}" on ${dateStr}`,
+      },
+    });
+  });
 }
 
 export async function getExperimentDetailAndResults(

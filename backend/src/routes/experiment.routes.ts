@@ -8,6 +8,7 @@ import {
   compareWorkspaceExperiments,
   computeExperimentSampleSize,
   createExperiment,
+  deleteObservation,
   duplicateExperiment,
   getExperimentDetailAndResults,
   listExperiments,
@@ -295,6 +296,23 @@ experimentRouter.patch(
         req.body,
       );
       res.status(200).json({ observation });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+experimentRouter.delete(
+  '/:experimentId/observations/:observationId',
+  validateParams(experimentObservationParamSchema),
+  async (req, res, next) => {
+    try {
+      await deleteObservation(
+        req.user!.id,
+        String(req.params.experimentId),
+        String(req.params.observationId),
+      );
+      res.status(200).json({ message: 'Observation deleted' });
     } catch (error) {
       next(error);
     }
