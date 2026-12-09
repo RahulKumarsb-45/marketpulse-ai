@@ -3,6 +3,7 @@ import request from 'supertest';
 import { createApp } from '../src/app';
 import { env } from '../src/config/env';
 import { prisma } from '../src/lib/prisma';
+import { assignUserPlanAdmin } from '../src/services/subscription.service';
 import { buildSanitizedAnalyticsContext } from '../src/services/ai-context.service';
 import { compareWorkspaceExperiments } from '../src/services/experiment.service';
 
@@ -30,6 +31,7 @@ describe('MarketPulse AI — Performance & Hardening Regression Tests (PERF-01, 
 
     const reg = await agent.post('/api/auth/register').send(user);
     userId = reg.body.user.id;
+    await assignUserPlanAdmin(userId, 'MAX');
 
     const ws = await agent.post('/api/workspaces').send({
       name: `Perf Workspace ${ts}`,

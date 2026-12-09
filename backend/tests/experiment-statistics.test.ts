@@ -205,4 +205,109 @@ describe('Experiment Statistical Engine & Lifecycle', () => {
     ).toThrow(/Invalid experiment status transition/i);
     expect(getAllowedNextExperimentStatuses(ExperimentStatus.ARCHIVED)).toEqual([]);
   });
+
+  it('matches independent hand-calculated values for equal, better, worse, zero-impr, zero-conv, and missing cases', () => {
+    const baseVariant = (
+      id: string,
+      isControl: boolean,
+      impr: number,
+      clicks: number,
+      visitors: number,
+      conversions: number,
+    ) => ({
+      variantId: id,
+      variantName: id,
+      isControl,
+      channel: 'Instagram Ads',
+      impressions: impr,
+      reach: impr,
+      clicks,
+      visitors,
+      leads: conversions,
+      qualifiedLeads: conversions,
+      customers: conversions,
+      conversions,
+      revenue: D('0'),
+      spend: D('0'),
+    });
+
+    // 1. Equal-performing variants (CTR: 500/10000 = 5.00% vs 500/10000 = 5.00%)
+    const equal = compareControlAndTreatment({
+      control: baseVariant('ctrl', true, 10000, 500, 500, 50),
+      treatment: baseVariant('trt', false, 10000, 500, 500, 50),
+      primaryMetric: 'CTR',
+      confidenceLevel: 95,
+    });
+    expect(equal.absoluteDifference).toBe('0.00');
+    expect(equal.relativeLiftPct).toBe('0.00');
+    expect(equal.testStatistic).toBe('0.0000');
+    expect(equal.pValue).toBe('1.000000');
+    expect(equal.status).toBe('NOT_SIGNIFICANT');
+
+    // 2. Clearly better treatment (250/5000 = 5.00% vs 350/5000 = 7.00%) -> z=4.2108, CI=[1.07, 2.93]
+    const better = compareControlAndTreatment({
+      control: baseVariant('ctrl', true, 10000, 500, 5000, 250),
+      treatment: baseVariant('trt', false, 10000, 700, 5000, 350),
+      primaryMetric: 'CONVERSION_RATE',
+      confidenceLevel: 95,
+    });
+    expect(better.testStatistic).toBe('4.2108');
+    expect(Number(better.pValue)).toBeCloseTo(0.000025, 5);
+    expect(better.confidenceIntervalLower).toBe('1.07');
+    expect(better.confidenceIntervalUpper).toBe('2.93');
+    expect(better.status).toBe('STATISTICALLY_SIGNIFICANT');
+
+    // 3. Worse treatment (250/5000 = 5.00% vs 150/5000 = 3.00%) -> abs=-2.00, rel=-40.00%, z=-5.1031
+    const worse = compareControlAndTreatment({
+      control: baseVariant('ctrl', true, 10000, 500, 5000, 250),
+      treatment: baseVariant('trt', false, 10000, 300, 5000, 150),
+      primaryMetric: 'CONVERSION_RATE',
+      confidenceLevel: 95,
+    });
+    expect(worse.absoluteDifference).toBe('-2.00');
+    expect(worse.relativeLiftPct).toBe('-40.00');
+    expect(worse.testStatistic).toBe('-5.1031');
+    expect(Number(worse.confidenceIntervalUpper)).toBeLessThan(0);
+    expect(worse.status).toBe('STATISTICALLY_SIGNIFICANT');
+
+    // 4. Zero impressions (CTR) -> null rates, INSUFFICIENT_DATA, no NaN
+    const zeroImpr = compareControlAndTreatment({
+      control: baseVariant('ctrl', true, 0, 0, 0, 0),
+      treatment: baseVariant('trt', false, 0, 0, 0, 0),
+      primaryMetric: 'CTR',
+      confidenceLevel: 95,
+    });
+    expect(zeroImpr.controlRateOrValue).toBeNull();
+    expect(zeroImpr.status).toBe('INSUFFICIENT_DATA');
+    expect(zeroImpr.pValue).toBeNull();
+    expect(JSON.stringify(zeroImpr)).not.toMatch(/NaN|Infinity/);
+
+    // 5. Zero conversions on both (1000 visitors, 0 conversions) -> n*pPool = 0 < 5 -> INSUFFICIENT_DATA
+    const zeroConv = compareControlAndTreatment({
+      control: baseVariant('ctrl', true, 2000, 1000, 1000, 0),
+      treatment: baseVariant('trt', false, 2000, 1000, 1000, 0),
+      primaryMetric: 'CONVERSION_RATE',
+      confidenceLevel: 95,
+    });
+    expect(zeroConv.controlRateOrValue).toBe('0.00');
+    expect(zeroConv.status).toBe('INSUFFICIENT_DATA');
+    expect(zeroConv.pValue).toBeNull();
+    expect(JSON.stringify(zeroConv)).not.toMatch(/NaN|Infinity/);
+
+    // 6. Exact sample size formula check: baseline=5%, MDE=20% (p1=0.05, p2=0.06), 95% conf, 80% power
+    const ss = calculateRequiredSampleSize({
+      baselineRatePct: 5,
+      minimumDetectableEffectPct: 20,
+      confidenceLevel: 95,
+      powerPct: 80,
+      variantCount: 2,
+      currentSampleSize: 2000,
+      dailyTrafficRate: 1000,
+    });
+    // n = ceil((1.959964*sqrt(2*0.055*0.945) + 0.8416212*sqrt(0.05*0.95 + 0.06*0.94))^2 / 0.01^2) = 8158
+    expect(ss.requiredPerVariant).toBe(8158);
+    expect(ss.totalRequired).toBe(16316);
+    expect(ss.remainingSampleSize).toBe(14316);
+    expect(ss.estimatedDaysRemaining).toBe(15); // ceil(14316 / 1000)
+  });
 });

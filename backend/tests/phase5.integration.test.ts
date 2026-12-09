@@ -228,6 +228,138 @@ describe('MarketPulse AI — Phase 5 Experiment Lab API & Security Tests', () =>
     expect(compareRes.body.experiments).toHaveLength(1);
   });
 
+  it('prevents duplicate variant names, locks role/channel when running, and validates observation bounds', async () => {
+    // Duplicate variant name (case-insensitive) -> 409
+    const dupVar = await agentA
+      .post(`/api/experiments/${experimentId}/variants`)
+      .send({
+        name: 'control — variant a',
+        isControl: false,
+        channel: 'Instagram Ads',
+        budgetAllocation: '1000.00',
+      });
+    expect(dupVar.status).toBe(409);
+
+    // Update variant creativeDescription & name when RUNNING -> 200
+    const updVar = await agentA
+      .patch(`/api/experiments/${experimentId}/variants/${controlVariantId}`)
+      .send({
+        name: 'Control — Static Saree Image',
+        creativeDescription: 'Static Saree Product Image',
+      });
+    expect(updVar.status).toBe(200);
+    expect(updVar.body.variant.creativeDescription).toBe('Static Saree Product Image');
+
+    // Attempt to change channel while RUNNING -> 400
+    const lockChannel = await agentA
+      .patch(`/api/experiments/${experimentId}/variants/${controlVariantId}`)
+      .send({ channel: 'YouTube Ads' });
+    expect(lockChannel.status).toBe(400);
+
+    // Observation with clicks > impressions -> 400
+    const badClicks = await agentA
+      .post(`/api/experiments/${experimentId}/observations`)
+      .send({
+        variantId: controlVariantId,
+        reportDate: '2026-12-06',
+        impressions: 100,
+        clicks: 150,
+        visitors: 100,
+        conversions: 5,
+      });
+    expect(badClicks.status).toBe(400);
+
+    // Observation with conversions > eligible population -> 400
+    const badConv = await agentA
+      .post(`/api/experiments/${experimentId}/observations`)
+      .send({
+        variantId: controlVariantId,
+        reportDate: '2026-12-06',
+        impressions: 1000,
+        clicks: 100,
+        visitors: 50,
+        conversions: 60,
+      });
+    expect(badConv.status).toBe(400);
+
+    // Add, edit, validate duplicate/bounds, and delete observation with activity logging
+    const tempObs = await agentA
+      .post(`/api/experiments/${experimentId}/observations`)
+      .send({
+        variantId: controlVariantId,
+        reportDate: '2026-12-07',
+        impressions: 500,
+        clicks: 40,
+        visitors: 200,
+        leads: 10,
+        customers: 5,
+        conversions: 10,
+        revenue: '2500.00',
+        spend: '400.00',
+      });
+    expect(tempObs.status).toBe(201);
+    const tempObsId = tempObs.body.observation.id;
+
+    // Invalid edit: clicks > impressions -> 400
+    expect(
+      (
+        await agentA
+          .patch(`/api/experiments/${experimentId}/observations/${tempObsId}`)
+          .send({ impressions: 30, clicks: 40 })
+      ).status,
+    ).toBe(400);
+
+    // Duplicate date+variant edit -> 409 (2026-12-05 already exists on controlVariantId)
+    expect(
+      (
+        await agentA
+          .patch(`/api/experiments/${experimentId}/observations/${tempObsId}`)
+          .send({ reportDate: '2026-12-05' })
+      ).status,
+    ).toBe(409);
+
+    // Cross-workspace edit & delete blocked -> 403
+    expect(
+      (
+        await agentB
+          .patch(`/api/experiments/${experimentId}/observations/${tempObsId}`)
+          .send({ clicks: 45 })
+      ).status,
+    ).toBe(403);
+    expect(
+      (await agentB.delete(`/api/experiments/${experimentId}/observations/${tempObsId}`))
+        .status,
+    ).toBe(403);
+
+    // Valid edit -> 200
+    const editOk = await agentA
+      .patch(`/api/experiments/${experimentId}/observations/${tempObsId}`)
+      .send({
+        reportDate: '2026-12-08',
+        impressions: 600,
+        clicks: 60,
+        visitors: 250,
+        conversions: 15,
+        revenue: '3000.00',
+        spend: '450.00',
+      });
+    expect(editOk.status).toBe(200);
+    expect(editOk.body.observation.clicks).toBe(60);
+
+    // Delete -> 200 & activity history records OBSERVATION_UPDATED and OBSERVATION_DELETED
+    const delOk = await agentA.delete(
+      `/api/experiments/${experimentId}/observations/${tempObsId}`,
+    );
+    expect(delOk.status).toBe(200);
+
+    const detailAfter = await agentA.get(`/api/experiments/${experimentId}`);
+    const eventTypes = detailAfter.body.activities.map(
+      (a: { eventType: string }) => a.eventType,
+    );
+    expect(eventTypes).toContain('OBSERVATION_UPDATED');
+    expect(eventTypes).toContain('OBSERVATION_DELETED');
+  });
+
   it('enforces cross-workspace isolation and returns isolated 5 demo experiments', async () => {
     expect((await agentB.get(`/api/experiments/${experimentId}`)).status).toBe(403);
     expect(

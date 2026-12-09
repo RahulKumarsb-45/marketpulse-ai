@@ -2,6 +2,7 @@ import 'dotenv/config';
 import request from 'supertest';
 import { createApp } from '../src/app';
 import { prisma } from '../src/lib/prisma';
+import { assignUserPlanAdmin } from '../src/services/subscription.service';
 import {
   AIInvalidResponseError,
   type AIProvider,
@@ -36,7 +37,8 @@ describe('MarketPulse AI — Phase 6 AI Analyst API & Security Tests (Mocked Pro
     agentB = request.agent(app);
     await prisma.$connect();
 
-    await agentA.post('/api/auth/register').send(userA);
+    const regA = await agentA.post('/api/auth/register').send(userA);
+    await assignUserPlanAdmin(regA.body.user.id, 'MAX');
     await agentB.post('/api/auth/register').send(userB);
 
     const wsA = await agentA.post('/api/workspaces').send({

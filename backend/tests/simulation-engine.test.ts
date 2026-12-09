@@ -159,4 +159,273 @@ describe('Simulation Engine — Financial Formulas & Edge Cases', () => {
     );
     expect(suggestedSum).toBeCloseTo(50000, 2);
   });
+
+  it('reproduces exact prompt case and improves (never worsens) contribution with loss warning', () => {
+    const result = runMarketingSimulation({
+      sellingPrice: '2499',
+      productCost: '1450',
+      totalBudget: '60000',
+      channels: [
+        {
+          channelCode: 'INSTAGRAM_ADS',
+          channelName: 'Instagram Ads',
+          calculationModel: 'CPC',
+          allocatedBudget: '30000',
+          estimatedCpc: '12',
+          leadConversionRatePct: '5',
+          leadToCustomerRatePct: '20',
+        },
+        {
+          channelCode: 'FACEBOOK_ADS',
+          channelName: 'Facebook Ads',
+          calculationModel: 'CPC',
+          allocatedBudget: '15000',
+          estimatedCpc: '10',
+          leadConversionRatePct: '4.5',
+          leadToCustomerRatePct: '18',
+        },
+      ],
+    });
+
+    // Base totals
+    expect(result.base.totalAllocatedSpend).toBe('45000.00');
+    expect(result.base.unallocatedBudget).toBe('15000.00');
+    expect(result.base.clicks).toBe('4000.00');
+    expect(result.base.leads).toBe('192.50');
+    expect(result.base.customers).toBe('37.15');
+    expect(result.base.revenue).toBe('92837.85');
+    expect(result.base.grossProfit).toBe('38970.35');
+    expect(result.base.marketingContribution).toBe('-6029.65');
+    expect(result.base.roas).toBe('2.0631');
+
+    // Channel-level checks
+    const ig = result.channels.find((c) => c.channelCode === 'INSTAGRAM_ADS')!;
+    const fb = result.channels.find((c) => c.channelCode === 'FACEBOOK_ADS')!;
+    expect(ig.roas).toBe('2.0825');
+    expect(fb.roas).toBe('2.0242');
+    expect(fb.leads).toBe('67.50');
+    expect(fb.customers).toBe('12.15');
+
+    // Optimization shifts budget UP toward Instagram (40,500) and DOWN on Facebook (4,500)
+    expect(result.optimization.canOptimize).toBe(true);
+    const igOpt = result.optimization.suggestedAllocations.find(
+      (a) => a.channelCode === 'INSTAGRAM_ADS',
+    )!;
+    const fbOpt = result.optimization.suggestedAllocations.find(
+      (a) => a.channelCode === 'FACEBOOK_ADS',
+    )!;
+    expect(igOpt.suggestedBudget).toBe('40500.00');
+    expect(fbOpt.suggestedBudget).toBe('4500.00');
+    expect(Number(result.optimization.projectedSummary!.marketingContribution)).toBeGreaterThan(
+      Number(result.base.marketingContribution),
+    );
+    expect(result.optimization.projectedSummary!.marketingContribution).toBe('-5772.65');
+    expect(result.optimization.rationale).toMatch(/negative marketing contribution|net loss/i);
+  });
+
+  it('handles zero CPC, missing channel assumptions, 100% conversion clamping, and equal ROAS', () => {
+    // Zero CPC and missing CPC
+    const zeroCpc = runMarketingSimulation({
+      sellingPrice: '1000',
+      productCost: '400',
+      totalBudget: '10000',
+      channels: [
+        {
+          channelCode: 'INSTAGRAM_ADS',
+          channelName: 'Instagram Ads',
+          calculationModel: 'CPC',
+          allocatedBudget: '5000',
+          estimatedCpc: '0',
+          leadConversionRatePct: '5',
+          leadToCustomerRatePct: '20',
+        },
+        {
+          channelCode: 'FACEBOOK_ADS',
+          channelName: 'Facebook Ads',
+          calculationModel: 'CPC',
+          allocatedBudget: '5000',
+          estimatedCpc: null,
+          leadConversionRatePct: '5',
+          leadToCustomerRatePct: '20',
+        },
+      ],
+    });
+    expect(zeroCpc.base.clicks).toBe('0.00');
+    expect(zeroCpc.base.revenue).toBe('0.00');
+    expect(zeroCpc.optimization.canOptimize).toBe(false);
+
+    // 100% conversion boundaries under Optimistic multiplier (1.25x clamps to 100%)
+    const maxConv = runMarketingSimulation({
+      sellingPrice: '500',
+      productCost: '100',
+      totalBudget: '1000',
+      channels: [
+        {
+          channelCode: 'GOOGLE_SEARCH_ADS',
+          channelName: 'Google Search Ads',
+          calculationModel: 'CPC',
+          allocatedBudget: '1000',
+          estimatedCpc: '10',
+          leadConversionRatePct: '100',
+          leadToCustomerRatePct: '100',
+        },
+      ],
+    });
+    const optimistic = maxConv.scenarios.find((s) => s.key === 'OPTIMISTIC')!;
+    // 1000 / (10 * 0.90) = 111.111... clicks, 100% -> 111.111... customers (never > clicks)
+    expect(Number(optimistic.summary.customers)).toBeCloseTo(
+      Number(optimistic.summary.clicks),
+      2,
+    );
+
+    // Equal ROAS -> does not recommend pointless reallocation
+    const equalRoas = runMarketingSimulation({
+      sellingPrice: '1000',
+      productCost: '300',
+      totalBudget: '10000',
+      channels: [
+        {
+          channelCode: 'INSTAGRAM_ADS',
+          channelName: 'Instagram Ads',
+          calculationModel: 'CPC',
+          allocatedBudget: '6000',
+          estimatedCpc: '10',
+          leadConversionRatePct: '10',
+          leadToCustomerRatePct: '20',
+        },
+        {
+          channelCode: 'FACEBOOK_ADS',
+          channelName: 'Facebook Ads',
+          calculationModel: 'CPC',
+          allocatedBudget: '4000',
+          estimatedCpc: '10',
+          leadConversionRatePct: '10',
+          leadToCustomerRatePct: '20',
+        },
+      ],
+    });
+    expect(equalRoas.optimization.canOptimize).toBe(false);
+    expect(equalRoas.optimization.rationale).toMatch(/equal estimated ROAS/i);
+
+    // Already optimal under 10% floor -> does not recommend worsening shift
+    const alreadyOptimal = runMarketingSimulation({
+      sellingPrice: '2499',
+      productCost: '1450',
+      totalBudget: '45000',
+      channels: [
+        {
+          channelCode: 'INSTAGRAM_ADS',
+          channelName: 'Instagram Ads',
+          calculationModel: 'CPC',
+          allocatedBudget: '40500',
+          estimatedCpc: '12',
+          leadConversionRatePct: '5',
+          leadToCustomerRatePct: '20',
+        },
+        {
+          channelCode: 'FACEBOOK_ADS',
+          channelName: 'Facebook Ads',
+          calculationModel: 'CPC',
+          allocatedBudget: '4500',
+          estimatedCpc: '10',
+          leadConversionRatePct: '4.5',
+          leadToCustomerRatePct: '18',
+        },
+      ],
+    });
+    expect(alreadyOptimal.optimization.canOptimize).toBe(false);
+    expect(alreadyOptimal.optimization.rationale).toMatch(/already/i);
+  });
+
+  it('Tests A, B & F: verifies unallocated budget (10,000 vs 0) and zero-budget channel ratios', () => {
+    // Test A: Total 60,000; Instagram 20,000; Google Search 30,000 -> Unallocated 10,000, Spend 50,000
+    const testA = runMarketingSimulation({
+      sellingPrice: '2499',
+      productCost: '1450',
+      totalBudget: '60000',
+      channels: [
+        {
+          channelCode: 'INSTAGRAM_ADS',
+          channelName: 'Instagram Ads',
+          calculationModel: 'CPC',
+          allocatedBudget: '20000',
+          estimatedCpc: '12',
+          leadConversionRatePct: '5',
+          leadToCustomerRatePct: '20',
+        },
+        {
+          channelCode: 'GOOGLE_SEARCH_ADS',
+          channelName: 'Google Search Ads',
+          calculationModel: 'CPC',
+          allocatedBudget: '30000',
+          estimatedCpc: '22',
+          leadConversionRatePct: '8',
+          leadToCustomerRatePct: '25',
+        },
+      ],
+    });
+    expect(testA.base.totalAllocatedSpend).toBe('50000.00');
+    expect(testA.base.unallocatedBudget).toBe('10000.00');
+
+    // Test B: Total 60,000; Instagram 30,000; Google Search 30,000 -> Unallocated 0, Spend 60,000
+    const testB = runMarketingSimulation({
+      sellingPrice: '2499',
+      productCost: '1450',
+      totalBudget: '60000',
+      channels: [
+        {
+          channelCode: 'INSTAGRAM_ADS',
+          channelName: 'Instagram Ads',
+          calculationModel: 'CPC',
+          allocatedBudget: '30000',
+          estimatedCpc: '12',
+          leadConversionRatePct: '5',
+          leadToCustomerRatePct: '20',
+        },
+        {
+          channelCode: 'GOOGLE_SEARCH_ADS',
+          channelName: 'Google Search Ads',
+          calculationModel: 'CPC',
+          allocatedBudget: '30000',
+          estimatedCpc: '22',
+          leadConversionRatePct: '8',
+          leadToCustomerRatePct: '25',
+        },
+      ],
+    });
+    expect(testB.base.totalAllocatedSpend).toBe('60000.00');
+    expect(testB.base.unallocatedBudget).toBe('0.00');
+
+    // Test F: Zero channel budget produces null ratios, never NaN or Infinity
+    const testF = runMarketingSimulation({
+      sellingPrice: '2499',
+      productCost: '1450',
+      totalBudget: '60000',
+      channels: [
+        {
+          channelCode: 'INSTAGRAM_ADS',
+          channelName: 'Instagram Ads',
+          calculationModel: 'CPC',
+          allocatedBudget: '0',
+          estimatedCpc: '12',
+          leadConversionRatePct: '5',
+          leadToCustomerRatePct: '20',
+        },
+        {
+          channelCode: 'GOOGLE_SEARCH_ADS',
+          channelName: 'Google Search Ads',
+          calculationModel: 'CPC',
+          allocatedBudget: '30000',
+          estimatedCpc: '22',
+          leadConversionRatePct: '8',
+          leadToCustomerRatePct: '25',
+        },
+      ],
+    });
+    const zeroCh = testF.channels.find((c) => c.channelCode === 'INSTAGRAM_ADS')!;
+    expect(zeroCh.roas).toBeNull();
+    expect(zeroCh.cac).toBeNull();
+    expect(zeroCh.marketingRoiPct).toBeNull();
+    expect(JSON.stringify(testF)).not.toMatch(/NaN|Infinity/);
+  });
 });

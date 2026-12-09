@@ -4,6 +4,7 @@ import request from 'supertest';
 import { createApp } from '../src/app';
 import { BadRequestError } from '../src/lib/errors';
 import { prisma } from '../src/lib/prisma';
+import { assignUserPlanAdmin } from '../src/services/subscription.service';
 import { aggregateCampaigns } from '../src/services/analytics-core.service';
 import {
   calculateRequiredSampleSize,
@@ -60,7 +61,8 @@ describe('MarketPulse AI — Math & Business Logic Remediation (MATH-01 to MATH-
     agent = request.agent(app);
     await prisma.$connect();
 
-    await agent.post('/api/auth/register').send(user);
+    const reg = await agent.post('/api/auth/register').send(user);
+    await assignUserPlanAdmin(reg.body.user.id, 'MAX');
     const ws = await agent.post('/api/workspaces').send({
       name: `Math Workspace ${ts}`,
       type: 'AGENCY',
