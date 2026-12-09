@@ -25,6 +25,10 @@ interface SimulatorResultsViewProps {
   productName: string;
   currency: string;
   results: SimulationEngineOutput;
+  isStale?: boolean;
+  isRecalculating?: boolean;
+  disableRecalculate?: boolean;
+  onRecalculate?: () => void;
   onApplyOptimization?: (
     suggested: Array<{ channelCode: ChannelCode; suggestedBudget: string }>,
   ) => void;
@@ -39,6 +43,10 @@ export function SimulatorResultsView({
   productName,
   currency,
   results,
+  isStale = false,
+  isRecalculating = false,
+  disableRecalculate = false,
+  onRecalculate,
   onApplyOptimization,
   onSaveAndShare,
   isSavingShare = false,
@@ -115,6 +123,24 @@ export function SimulatorResultsView({
 
   return (
     <div className="space-y-6">
+      {/* Print-only Branded Report Header */}
+      <div className="hidden border-b pb-3 print:block">
+        <div className="flex items-baseline justify-between">
+          <div>
+            <h2 className="text-lg font-bold text-foreground">
+              MarketPulse AI — Investment Simulation Report
+            </h2>
+            <p className="text-xs text-muted-foreground">
+              {businessName ? `${businessName} · ` : ''}
+              {businessCategory} · {productName} · Currency: {currency}
+            </p>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Illustrative estimates from user-entered assumptions
+          </p>
+        </div>
+      </div>
+
       {/* Action Bar */}
       <div className="flex flex-col gap-3 rounded-lg border bg-card p-4 sm:flex-row sm:items-center sm:justify-between print:hidden">
         <div>
@@ -125,7 +151,13 @@ export function SimulatorResultsView({
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="outline" size="sm" onClick={handleDownloadCsv}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleDownloadCsv}
+            disabled={isStale}
+          >
             <Download className="h-4 w-4" />
             Download CSV
           </Button>
@@ -134,6 +166,7 @@ export function SimulatorResultsView({
             variant="outline"
             size="sm"
             onClick={() => window.print()}
+            disabled={isStale}
           >
             <Printer className="h-4 w-4" />
             Print Summary
@@ -144,6 +177,7 @@ export function SimulatorResultsView({
               size="sm"
               onClick={onSaveAndShare}
               isLoading={isSavingShare}
+              disabled={isStale}
             >
               <Share2 className="h-4 w-4" />
               Save & Share
@@ -152,17 +186,50 @@ export function SimulatorResultsView({
         </div>
       </div>
 
+      {isStale && (
+        <Alert
+          variant="info"
+          className="border-amber-500/40 bg-amber-500/10 text-foreground"
+          title="Simulation inputs changed — results below are outdated"
+        >
+          <div className="mt-1 flex flex-wrap items-center justify-between gap-3">
+            <span>
+              Your latest budget, pricing, or channel assumptions are not reflected below yet.
+              Recalculate to view updated KPIs, charts, and budget recommendations.
+            </span>
+            {onRecalculate && (
+              <Button
+                type="button"
+                size="sm"
+                onClick={onRecalculate}
+                isLoading={isRecalculating}
+                disabled={disableRecalculate}
+              >
+                Update Simulation
+              </Button>
+            )}
+          </div>
+        </Alert>
+      )}
+
       {shareUrl && (
         <Alert variant="success" title="Shareable simulation link ready">
           <p className="break-all text-xs">{shareUrl}</p>
         </Alert>
       )}
 
+      <div
+        className={
+          isStale
+            ? 'pointer-events-none select-none space-y-6 opacity-50 print:space-y-4'
+            : 'space-y-6 print:space-y-4'
+        }
+      >
       {/* KPI Grid */}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 print:grid-cols-4 print:gap-2.5">
         {kpis.map((kpi) => (
-          <Card key={kpi.label}>
-            <CardContent className="p-4">
+          <Card key={kpi.label} className="print:break-inside-avoid">
+            <CardContent className="p-4 print:p-3">
               <p className="text-xs font-medium text-muted-foreground">{kpi.label}</p>
               <p className="mt-1.5 text-xl font-semibold tabular-nums tracking-tight">
                 {kpi.value}
@@ -174,7 +241,7 @@ export function SimulatorResultsView({
       </div>
 
       {/* Visualizations */}
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid gap-4 md:grid-cols-2 print:grid-cols-2 print:gap-3">
         <HorizontalBarChart
           title="Budget Distribution"
           description="Allocated spend per selected channel"
@@ -218,23 +285,24 @@ export function SimulatorResultsView({
       </div>
 
       {/* Channel Performance Table */}
-      <Card>
-        <CardHeader>
+      <Card className="print:break-inside-avoid">
+        <CardHeader className="print:[break-after:avoid] print:px-4 print:py-3">
           <CardTitle className="text-base">Channel-wise Breakdown</CardTitle>
           <CardDescription>
             CPC channels compute clicks as Budget / CPC; traffic-assumption channels (e.g.
-            SEO) use entered estimated visits.
+            SEO) use entered estimated visits. Fractional leads and customers represent
+            expected mathematical estimates, not actual whole individuals.
           </CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="print:px-4 print:pb-3">
           <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>Channel</TableHead>
                 <TableHead>Spend</TableHead>
                 <TableHead>Clicks / Visits</TableHead>
-                <TableHead>Leads</TableHead>
-                <TableHead>Customers</TableHead>
+                <TableHead>Expected Leads</TableHead>
+                <TableHead>Expected Customers</TableHead>
                 <TableHead>Revenue</TableHead>
                 <TableHead>Contribution</TableHead>
                 <TableHead>ROAS</TableHead>
@@ -278,8 +346,8 @@ export function SimulatorResultsView({
       </Card>
 
       {/* Scenario Comparison */}
-      <Card>
-        <CardHeader>
+      <Card className="print:break-inside-avoid">
+        <CardHeader className="print:[break-after:avoid] print:px-4 print:py-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <CardTitle className="text-base">
@@ -293,14 +361,14 @@ export function SimulatorResultsView({
             <Badge variant="secondary">Hypothetical</Badge>
           </div>
         </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent className="space-y-4 print:space-y-3 print:px-4 print:pb-3">
           <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>Scenario</TableHead>
                 <TableHead>Clicks</TableHead>
-                <TableHead>Leads</TableHead>
-                <TableHead>Customers</TableHead>
+                <TableHead>Expected Leads</TableHead>
+                <TableHead>Expected Customers</TableHead>
                 <TableHead>Revenue</TableHead>
                 <TableHead>Gross Profit</TableHead>
                 <TableHead>Contribution</TableHead>
@@ -352,7 +420,7 @@ export function SimulatorResultsView({
       </Card>
 
       {/* Budget Optimization Assistant */}
-      {results.optimization.canOptimize && !optimizationDismissed && (
+      {!isStale && !optimizationDismissed && (
         <Card className="border-primary/30 print:hidden">
           <CardHeader>
             <div className="flex flex-wrap items-start justify-between gap-2">
@@ -370,81 +438,114 @@ export function SimulatorResultsView({
           <CardContent className="space-y-4">
             <p className="text-sm text-foreground">{results.optimization.rationale}</p>
 
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Channel</TableHead>
-                  <TableHead>Current Budget</TableHead>
-                  <TableHead>Suggested Budget</TableHead>
-                  <TableHead>Change</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {results.optimization.suggestedAllocations.map((row) => (
-                  <TableRow key={row.channelCode}>
-                    <TableCell className="font-medium">{row.channelName}</TableCell>
-                    <TableCell className="tabular-nums">
-                      {formatMoney(row.currentBudget, currency)}
-                    </TableCell>
-                    <TableCell className="tabular-nums font-medium">
-                      {formatMoney(row.suggestedBudget, currency)}
-                    </TableCell>
-                    <TableCell className="tabular-nums">
-                      {Number(row.delta) >= 0 ? '+' : ''}
-                      {formatMoney(row.delta, currency)}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+            {results.optimization.canOptimize && (
+              <>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Channel</TableHead>
+                      <TableHead>Current Budget</TableHead>
+                      <TableHead>Suggested Budget</TableHead>
+                      <TableHead>Change</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {results.optimization.suggestedAllocations.map((row) => (
+                      <TableRow key={row.channelCode}>
+                        <TableCell className="font-medium">{row.channelName}</TableCell>
+                        <TableCell className="tabular-nums">
+                          {formatMoney(row.currentBudget, currency)}
+                        </TableCell>
+                        <TableCell className="tabular-nums font-medium">
+                          {formatMoney(row.suggestedBudget, currency)}
+                        </TableCell>
+                        <TableCell className="tabular-nums">
+                          {Number(row.delta) >= 0 ? '+' : ''}
+                          {formatMoney(row.delta, currency)}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
 
-            {results.optimization.projectedSummary && (
-              <div className="rounded-md bg-muted/50 p-3 text-xs text-muted-foreground">
-                Projected under suggested allocation: Revenue{' '}
-                <strong className="text-foreground">
-                  {formatMoney(results.optimization.projectedSummary.revenue, currency)}
-                </strong>{' '}
-                • Contribution{' '}
-                <strong className="text-foreground">
-                  {formatMoney(
-                    results.optimization.projectedSummary.marketingContribution,
-                    currency,
-                  )}
-                </strong>
-              </div>
-            )}
+                {results.optimization.projectedSummary && (
+                  <div className="grid gap-2 rounded-md bg-muted/50 p-3 text-xs text-muted-foreground sm:grid-cols-3">
+                    <div>
+                      Revenue:{' '}
+                      <strong className="text-foreground">
+                        {formatMoney(results.base.revenue, currency)}
+                      </strong>{' '}
+                      →{' '}
+                      <strong className="text-foreground">
+                        {formatMoney(results.optimization.projectedSummary.revenue, currency)}
+                      </strong>
+                    </div>
+                    <div>
+                      Contribution:{' '}
+                      <strong className="text-foreground">
+                        {formatMoney(results.base.marketingContribution, currency)}
+                      </strong>{' '}
+                      →{' '}
+                      <strong className="text-foreground">
+                        {formatMoney(
+                          results.optimization.projectedSummary.marketingContribution,
+                          currency,
+                        )}
+                      </strong>
+                    </div>
+                    <div>
+                      ROI:{' '}
+                      <strong className="text-foreground">
+                        {results.base.marketingRoiPct
+                          ? `${Number(results.base.marketingRoiPct).toFixed(2)}%`
+                          : 'N/A'}
+                      </strong>{' '}
+                      →{' '}
+                      <strong className="text-foreground">
+                        {results.optimization.projectedSummary.marketingRoiPct
+                          ? `${Number(
+                              results.optimization.projectedSummary.marketingRoiPct,
+                            ).toFixed(2)}%`
+                          : 'N/A'}
+                      </strong>
+                    </div>
+                  </div>
+                )}
 
-            {onApplyOptimization && (
-              <div className="flex flex-wrap justify-end gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setOptimizationDismissed(true)}
-                >
-                  <X className="h-4 w-4" />
-                  Reject Suggestion
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() =>
-                    onApplyOptimization(
-                      results.optimization.suggestedAllocations.map((a) => ({
-                        channelCode: a.channelCode,
-                        suggestedBudget: a.suggestedBudget,
-                      })),
-                    )
-                  }
-                >
-                  <Check className="h-4 w-4" />
-                  Apply Suggested Allocation
-                </Button>
-              </div>
+                {onApplyOptimization && (
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setOptimizationDismissed(true)}
+                    >
+                      <X className="h-4 w-4" />
+                      Reject Suggestion
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() =>
+                        onApplyOptimization(
+                          results.optimization.suggestedAllocations.map((a) => ({
+                            channelCode: a.channelCode,
+                            suggestedBudget: a.suggestedBudget,
+                          })),
+                        )
+                      }
+                    >
+                      <Check className="h-4 w-4" />
+                      Apply Suggested Allocation
+                    </Button>
+                  </div>
+                )}
+              </>
             )}
           </CardContent>
         </Card>
       )}
+      </div>
     </div>
   );
 }

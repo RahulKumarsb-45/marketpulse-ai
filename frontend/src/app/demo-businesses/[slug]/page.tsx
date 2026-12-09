@@ -81,7 +81,7 @@ export default function DemoBusinessDashboardPage() {
                     <div className="flex flex-wrap items-center gap-2">
                       <CardTitle className="text-2xl">{profile.name}</CardTitle>
                       <Badge>{profile.category}</Badge>
-                      <Badge variant="outline">Sample Data</Badge>
+                      <Badge variant="outline">DEMO DATA</Badge>
                     </div>
                     <CardDescription className="mt-2">
                       {profile.shortDescription}

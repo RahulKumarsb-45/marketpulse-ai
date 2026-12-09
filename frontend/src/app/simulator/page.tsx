@@ -202,17 +202,39 @@ export default function SimulatorPage() {
   const [showScenarioConfig, setShowScenarioConfig] = React.useState(false);
 
   const [results, setResults] = React.useState<SimulationEngineOutput | null>(null);
+  const [lastSimulatedSignature, setLastSimulatedSignature] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [isRunning, setIsRunning] = React.useState(false);
   const [isSavingShare, setIsSavingShare] = React.useState(false);
   const [shareUrl, setShareUrl] = React.useState<string | null>(null);
 
-  const totalAllocated = channels.reduce(
-    (sum, ch) => sum + (Number(ch.allocatedBudget) || 0),
-    0,
+  const buildInputSignature = React.useCallback(
+    (chList: ChannelAssumptionInput[]) =>
+      JSON.stringify({
+        sellingPrice,
+        productCost,
+        currency,
+        totalBudget,
+        channels: chList,
+        scenarios,
+      }),
+    [sellingPrice, productCost, currency, totalBudget, scenarios],
   );
-  const numericTotalBudget = Number(totalBudget) || 0;
-  const remainingBudget = numericTotalBudget - totalAllocated;
+
+  const currentInputSignature = React.useMemo(
+    () => buildInputSignature(channels),
+    [buildInputSignature, channels],
+  );
+  const isResultsStale = Boolean(
+    results && lastSimulatedSignature && currentInputSignature !== lastSimulatedSignature,
+  );
+
+  const totalAllocated =
+    Math.round(
+      channels.reduce((sum, ch) => sum + (Number(ch.allocatedBudget) || 0), 0) * 100,
+    ) / 100;
+  const numericTotalBudget = Math.round((Number(totalBudget) || 0) * 100) / 100;
+  const remainingBudget = Math.round((numericTotalBudget - totalAllocated) * 100) / 100;
   const overBudget = totalAllocated > numericTotalBudget + 0.0001;
 
   const toggleChannel = (tpl: ChannelTemplate) => {
@@ -285,6 +307,7 @@ export default function SimulatorPage() {
         scenarios,
       });
       setResults(res.results);
+      setLastSimulatedSignature(buildInputSignature(activeChannels));
     } catch (err) {
       setError(
         err instanceof ApiClientError
@@ -732,7 +755,7 @@ export default function SimulatorPage() {
                   disabled={overBudget || channels.length === 0}
                 >
                   <Play className="h-4 w-4" />
-                  Run Simulation
+                  {isResultsStale ? 'Update Simulation' : 'Run Simulation'}
                 </Button>
               </div>
             </CardContent>
@@ -753,6 +776,10 @@ export default function SimulatorPage() {
             productName={productName}
             currency={currency}
             results={results}
+            isStale={isResultsStale}
+            isRecalculating={isRunning}
+            disableRecalculate={overBudget || channels.length === 0}
+            onRecalculate={() => void runPreview()}
             onApplyOptimization={handleApplyOptimization}
             onSaveAndShare={handleSaveAndShare}
             isSavingShare={isSavingShare}
